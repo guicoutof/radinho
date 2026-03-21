@@ -11,12 +11,13 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url = env("DATABASE_URL")
 }
 
 model Queue {
   id      Int    @id @default(autoincrement())
   videoId String
+  title   String @default("")
+  thumbnail String?
   dj      Dj     @relation(fields: [djId], references: [id])
   djId    Int
   createdAt DateTime @default(now())

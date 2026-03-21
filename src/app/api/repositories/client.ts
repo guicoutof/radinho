@@ -1,35 +1,13 @@
-// index.ts
-// Query your database using the Prisma Client
+// Helper file for Prisma client initialization
+// This file provides reference for database setup but is not currently used
+// API routes import the generated Prisma client directly
 
 import 'dotenv/config'
-import { PrismaClient } from "./generated/prisma/client.js";
-import { PrismaPg } from "@prisma/adapter-pg";
+// import { PrismaClient } from the generated output
+// import { PrismaPg } from "@prisma/adapter-pg";
 
-const connectionString = process.env.DATABASE_URL;
-
-const adapter = new PrismaPg({ connectionString });
-const prisma = new PrismaClient({ adapter });
-
-// Example query to create a user based on the example schema
-
-async function main() {
-  const user = await prisma.user.create({
-    data: {
-      name: 'Alice',
-      email: 'alice@prisma.io',
-    },
-  })
-
-  console.log(user)
-}
-
-main()
-  .then(async () => {
-    await prisma.$disconnect();
-  })
-  .catch(async (e) => {
-    console.error(e);
-    await prisma.$disconnect();
-    process.exit(1);
-  });
+// Example setup (for reference only):
+// const connectionString = process.env.DATABASE_URL;
+// const adapter = new PrismaPg({ connectionString });
+// export const prisma = new PrismaClient({ adapter });
 

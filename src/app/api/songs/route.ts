@@ -1,24 +1,75 @@
 import { NextResponse } from "next/server";
+import { PrismaClient } from "../../../../app/generated/prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+
+const connectionString = process.env.DATABASE_URL;
+const adapter = new PrismaPg({ connectionString });
+const prisma = new PrismaClient({ adapter });
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const q = searchParams.get("q");
-  console.log("Search query:", q);
-
-  if (!q) {
+  try {
+    const songs = await prisma.queue.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { dj: true },
+    });
+    return NextResponse.json(songs);
+  } catch (error) {
+    console.error("Songs fetch error:", error);
     return NextResponse.json(
-      { error: "Missing query param: q" },
-      { status: 400 }
+      { error: "Failed to fetch songs" },
+      { status: 500 }
     );
   }
+}
 
-  const API_KEY = process.env.YT_API_KEY;
-  const maxResults = 1;
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const { videoId, djId } = body;
 
-  const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&q=${q}&key=${API_KEY}&maxResults=${maxResults}`;
+    if (!videoId || !djId) {
+      return NextResponse.json(
+        { error: "Missing required fields: videoId, djId" },
+        { status: 400 }
+      );
+    }
 
-  const response = await fetch(url);
-  const data = await response.json();
+    const song = await prisma.queue.create({
+      data: { videoId, djId },
+    });
 
-  return NextResponse.json(data);
+    return NextResponse.json(song, { status: 201 });
+  } catch (error) {
+    console.error("Song creation error:", error);
+    return NextResponse.json(
+      { error: "Failed to add song" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+
+    if (!id) {
+      return NextResponse.json(
+        { error: "Missing query param: id" },
+        { status: 400 }
+      );
+    }
+
+    await prisma.queue.delete({
+      where: { id: parseInt(id) },
+    });
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Song deletion error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete song" },
+      { status: 500 }
+    );
+  }
 }

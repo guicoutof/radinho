@@ -1,0 +1,83 @@
+
+> radinho@0.1.0 dev
+> npx prisma studio & next dev --turbopack
+
+ ⚠ Port 3000 is in use, using available port 3001 instead.
+   ▲ Next.js 15.3.5 (Turbopack)
+   - Local:        http://localhost:3001
+   - Network:      http://192.168.0.145:3001
+   - Environments: .env
+
+ ✓ Starting...
+Loaded Prisma config from prisma.config.ts.
+
+
+Prisma Studio is running at: http://localhost:49152
+
+ ✓ Ready in 1882ms
+
+> radinho@0.1.0 dev
+> npx prisma studio & next dev --turbopack
+
+ ⚠ Port 3000 is in use, using available port 3001 instead.
+   ▲ Next.js 15.3.5 (Turbopack)
+   - Local:        http://localhost:3001
+   - Network:      http://192.168.0.145:3001
+   - Environments: .env
+
+ ✓ Starting...
+Loaded Prisma config from prisma.config.ts.
+
+
+Prisma Studio is running at: http://localhost:49152
+
+ ✓ Ready in 2.1s
+ ○ Compiling /_not-found/page ...
+ ✓ Compiled /_not-found/page in 2.2s
+ GET / 404 in 2526ms
+ GET / 404 in 91ms
+ ○ Compiling / ...
+ ✓ Compiled / in 17.3s
+ GET / 200 in 17669ms
+ ✓ Compiled in 841ms
+
+> radinho@0.1.0 dev
+> npx prisma studio & next dev --turbopack
+
+ ⚠ Port 3000 is in use, using available port 3001 instead.
+   ▲ Next.js 15.3.5 (Turbopack)
+   - Local:        http://localhost:3001
+   - Network:      http://192.168.0.145:3001
+   - Environments: .env
+
+ ✓ Starting...
+Loaded Prisma config from prisma.config.ts.
+
+
+Prisma Studio is running at: http://localhost:49152
+
+ ✓ Ready in 2.8s
+ ○ Compiling / ...
+ ✓ Compiled / in 12s
+ GET / 200 in 12909ms
+ GET / 200 in 130ms
+
+> radinho@0.1.0 dev
+> npx prisma studio & next dev --turbopack
+
+ ⚠ Port 3000 is in use, using available port 3001 instead.
+   ▲ Next.js 15.3.5 (Turbopack)
+   - Local:        http://localhost:3001
+   - Network:      http://192.168.0.145:3001
+   - Environments: .env
+
+ ✓ Starting...
+Loaded Prisma config from prisma.config.ts.
+
+
+Prisma Studio is running at: http://localhost:49152
+
+ ✓ Ready in 2.1s
+ ○ Compiling / ...
+ ✓ Compiled / in 15.9s
+ GET / 200 in 2983ms

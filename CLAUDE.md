@@ -1,0 +1,126 @@
+<!-- plan-flow-start -->
+# Plan-Flow: Structured AI-Assisted Development
+
+## Quick Start
+
+| Command | Purpose |
+|---------|---------|
+| `/setup` | Analyze project and generate pattern files |
+| `/discovery-plan` | Create discovery document for requirements gathering |
+| `/create-plan` | Create implementation plan with phases and complexity scores |
+| `/execute-plan` | Execute plan phases with verification |
+| `/create-contract` | Create integration contract from API docs |
+| `/review-code` | Review local uncommitted changes |
+| `/review-pr` | Review a Pull Request |
+| `/write-tests` | Write tests to achieve coverage target |
+| `/brainstorm` | Free-form idea exploration with interactive questions |
+| `/note` | Manual brain entry (capture meeting notes, ideas, brainstorms) |
+| `/learn` | Extract reusable patterns from current session |
+| `/flow` | Configure plan-flow settings — autopilot, git control, model routing (`key=value` syntax) |
+
+## Recommended Workflow
+
+1. `/setup` - Run once to index project patterns
+2. `/brainstorm` - (Optional) Explore and crystallize a vague idea
+3. `/discovery-plan` - Gather requirements for a new feature
+4. `/create-plan` - Create structured implementation plan
+5. `/execute-plan` - Execute the plan phase by phase
+6. `/review-code` or `/review-pr` - Review changes before merging
+
+## Session Start Behaviors
+
+- **Project Ledger**: If `flow/ledger.md` exists, read it silently and internalize learnings. Update it when you learn project-specific lessons. See `.claude/resources/core/project-ledger.md` for full rules.
+- **Project Brain**: If `flow/brain/index.md` exists, read it silently and internalize active features and recent errors. See `.claude/resources/core/brain-capture.md` for full rules.
+- **Project Tasklist**: If `flow/tasklist.md` exists, read it silently and present a brief summary of active tasks. See `.claude/resources/core/project-tasklist.md` for full rules.
+- **Project Memory**: If `flow/memory.md` exists, read it silently and internalize the last 7 days of completed work. See `.claude/resources/core/project-memory.md` for full rules.
+- **Session Scratchpad**: If `flow/.scratchpad.md` exists and has content, read it silently. Promote stale entries to ledger/brain, then clear. During work, write noteworthy observations to the scratchpad. See `.claude/resources/core/session-scratchpad.md` for full rules.
+- **Autopilot Mode**: If `flow/.flowconfig` has `autopilot: true` (or `flow/.autopilot` exists for backward compat), read `.claude/resources/core/autopilot-mode.md` and follow its workflow for every user input.
+
+## Critical Rules
+
+1. **No Auto-Chaining**: Never auto-invoke the next command. Wait for user. **Exception**: When autopilot mode is ON (`flow/.autopilot` exists), commands auto-chain per `.claude/resources/core/autopilot-mode.md`.
+2. **Discovery First**: `/discovery-plan` is **required** before `/create-plan`. Plans cannot be created without a discovery document. No exceptions.
+3. **Tests Last**: Tests are always the last phase of any implementation plan.
+4. **Build at End Only**: Run `npm run build` only after ALL phases complete.
+5. **Tasklist is a file, not memory**: When adding, moving, or completing tasks, you MUST use the Edit tool to write changes to `flow/tasklist.md`. NEVER keep tasks only in conversation memory. If the user says "add to tasklist", read `flow/tasklist.md`, then Edit it. See `.claude/resources/core/project-tasklist.md` for full rules.
+
+## Flow Directory Structure
+
+```
+flow/
+├── archive/           # Completed/abandoned plans
+├── brain/             # Automatic knowledge capture (Obsidian-compatible)
+│   ├── index.md       # Brain index (loaded at session start)
+│   ├── features/      # Feature history and context
+│   └── errors/        # Reusable error patterns
+├── brainstorms/       # Brainstorm exploration documents
+├── contracts/         # Integration contracts
+├── discovery/         # Discovery documents
+├── plans/             # Active implementation plans
+├── references/        # Auto-generated reference materials
+├── resources/         # Valuable artifacts captured during skill execution
+├── reviewed-code/     # Code review documents
+├── reviewed-pr/       # PR review documents
+├── tasklist.md        # Project todo list (updated in real-time during execution)
+├── memory.md          # Persistent artifact tracker (completed skill executions)
+├── heartbeat.md       # Scheduled task definitions for the heartbeat daemon
+├── log.md             # Heartbeat log of important events
+├── ledger.md          # Persistent project learning journal
+├── .scratchpad.md     # Ephemeral per-session notes (cleared each session)
+├── .flowconfig        # Central config file (autopilot, git control, settings)
+└── .gitcontrol        # Git control settings — backward compat (prefer .flowconfig)
+```
+
+## Central Vault
+
+All projects are linked into a central Obsidian vault at `~/plan-flow/brain/`. Each `plan-flow init` creates a project directory in the vault with individual symlinks for each flow subdirectory (features, errors, decisions, discovery, plans, archive, contracts). Daily session logs live globally at `~/plan-flow/brain/daily/`. Open `~/plan-flow/brain/` as your Obsidian vault to see all projects in one graph with path-based color-coded groups.
+
+## Model Routing
+
+When `model_routing: true` in `flow/.flowconfig` (default), `/execute-plan` auto-selects the most cost-effective model per phase: 0-3 → haiku, 4-5 → sonnet, 6-10 → opus. Disable with `/flow model_routing=false`.
+
+## Design Awareness
+
+Discovery asks whether features involve UI work. If confirmed, captures structured design tokens (colors, typography, spacing) into a `## Design Context` section. During execution, tokens are auto-injected into UI phase prompts. Includes 6 built-in design personalities and screenshot-based token extraction. See `.claude/resources/core/design-awareness.md`.
+
+## Pattern Capture
+
+During skill execution, the LLM silently buffers patterns and anti-patterns, presenting them for approval at the end. Approved patterns are written to `.claude/rules/core/allowed-patterns.md` or `forbidden-patterns.md`. See `.claude/resources/core/pattern-capture.md`.
+
+## Phase Isolation
+
+When `phase_isolation: true` in `flow/.flowconfig` (default), each `/execute-plan` phase runs in an isolated Agent sub-agent with a clean context window. Sub-agent receives focused context (phase spec, file list, patterns) and returns structured JSON summary. Eliminates context rot. Disable with `/flow phase_isolation=false`. See `.claude/resources/core/phase-isolation.md`.
+
+## Per-Task Verification
+
+Tasks in plan phases can include optional `<verify>` sections with targeted verification commands. After each task, verification runs immediately. Failed verifications trigger a debug sub-agent (haiku) for diagnosis, followed by an auto-repair loop (up to `max_verify_retries`, default: 2, configurable in `flow/.flowconfig`). `/create-plan` auto-generates `<verify>` sections based on task type heuristics. Backward compatible — tasks without `<verify>` skip verification. See `.claude/resources/core/per-task-verification.md`.
+
+## Discovery Sub-Agents
+
+During `/discovery-plan`, three parallel haiku sub-agents explore the codebase (similar features, API/data patterns, schema/types). Returns condensed JSON findings merged into a Codebase Analysis section. Always-on. See `.claude/resources/core/discovery-sub-agents.md`.
+
+## Complexity Scoring
+
+Every plan phase has a complexity score (0-10):
+
+| Score | Level | Description |
+|-------|-------|-------------|
+| 0-2 | Trivial | Simple, mechanical changes |
+| 3-4 | Low | Straightforward implementation |
+| 5-6 | Medium | Moderate complexity, some decisions |
+| 7-8 | High | Complex, multiple considerations |
+| 9-10 | Very High | Significant complexity/risk |
+
+## Rules
+
+Always-loaded rules are in `.claude/rules/core/`:
+- `allowed-patterns.md` - Coding standards to follow
+- `forbidden-patterns.md` - Anti-patterns to avoid
+
+On-demand reference files (loaded by commands when needed) are in `.claude/resources/`:
+- `core/` - Complexity scoring, model routing, design awareness, pattern capture, project ledger, autopilot mode
+- `patterns/` - Templates and patterns for plans, discovery, contracts, brainstorms
+- `skills/` - Skill implementation details (12 skills)
+- `languages/` - Language-specific patterns (TypeScript, Python)
+- `tools/` - Tool-specific patterns (Jest, Pytest, auth, interactive questions)
+<!-- plan-flow-end -->
