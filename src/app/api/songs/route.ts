@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
-import { PrismaClient } from "../../../../app/generated/prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
 
-const connectionString = process.env.DATABASE_URL;
-const adapter = new PrismaPg({ connectionString });
-const prisma = new PrismaClient({ adapter });
+const prisma = new PrismaClient();
 
 export async function GET(req: Request) {
   try {
@@ -25,19 +22,29 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { videoId, djId } = body;
+    const { videoId, title, djName, thumbnail } = body;
 
-    if (!videoId || !djId) {
+    if (!videoId || !title || !djName) {
       return NextResponse.json(
-        { error: "Missing required fields: videoId, djId" },
+        { error: "Missing required fields: videoId, title, djName" },
         { status: 400 }
       );
     }
 
     const song = await prisma.queue.create({
-      data: { videoId, djId },
+      data: {
+        videoId,
+        title,
+        thumbnail: thumbnail || null,
+        dj: {
+          connectOrCreate: {
+            where: { name: djName },
+            create: { name: djName },
+          },
+        },
+      },
+      include: { dj: true },
     });
-
     return NextResponse.json(song, { status: 201 });
   } catch (error) {
     console.error("Song creation error:", error);

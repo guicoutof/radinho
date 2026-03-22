@@ -3,10 +3,35 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Volume2, VolumeX, Search, Users, Music, Plus } from "lucide-react";
+import { Volume2, VolumeX, Search, Users, Music, Plus, Trash2 } from "lucide-react";
 import { Slider } from "@/components/Slider/slider";
+import { SearchResults } from "@/components/SearchResults";
+import { useQueueSocket } from "@/hooks/useQueueSocket";
 import type { YouTubePlayer } from "@/lib/youtube-types";
 // YouTube types are declared globally in @/lib/youtube-types.ts
+
+interface SearchResult {
+  videoId: string;
+  title: string;
+  thumbnail: {
+    url: string;
+    width: number;
+    height: number;
+  };
+  channelTitle: string;
+  description: string;
+}
+
+interface QueueItem {
+  id: number;
+  videoId: string;
+  title: string;
+  thumbnail?: string;
+  djId?: number;
+  djName?: string;
+  dj?: { id: number; name: string };
+  createdAt: string | Date;
+}
 
 export default function MusicRoom() {
   const playerRef = useRef<YouTubePlayer | null>(null);
@@ -26,12 +51,135 @@ export default function MusicRoom() {
   const [nickname, setNickname] = useState("");
   const [tempNickname, setTempNickname] = useState("");
 
+  // New state for queue and search
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const queueRef = useRef<QueueItem[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [showSearchResults, setShowSearchResults] = useState(false);
+  const [listenersOnline, setListenersOnline] = useState(1);
+
+  const [currentPlayingId, setCurrentPlayingId] = useState<number | null>(null);
+  const currentPlayingIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
+
+  useEffect(() => {
+    currentPlayingIdRef.current = currentPlayingId;
+  }, [currentPlayingId]);
+
+  const playSong = (song: QueueItem, emit = true) => {
+    setVideoId(song.videoId);
+    setTitle(song.title);
+    setCurrentPlayingId(song.id);
+    setIsPlaying(true);
+    if (playerRef.current?.loadVideoById) {
+      playerRef.current.loadVideoById(song.videoId);
+      playerRef.current.playVideo();
+    }
+    if (emit) {
+      emitSongStarted(song.id.toString(), Date.now());
+    }
+  };
+
+  const syncPlayback = () => {
+    if (!queue.length) return;
+    const active = queue[0];
+    if (!active) return;
+    playSong(active);
+  };
+
+  const playNextSong = async () => {
+    const endedSongId = currentPlayingIdRef.current;
+    if (endedSongId !== null) {
+      await removeFromQueue(endedSongId);
+    }
+
+    const nextSong = queueRef.current.find((song) => song.id !== endedSongId);
+    if (nextSong) {
+      playSong(nextSong);
+    } else {
+      setVideoId("dQw4w9WgXcQ");
+      setTitle("No song playing");
+      setCurrentPlayingId(null);
+      setIsPlaying(false);
+      if (playerRef.current?.stopVideo) playerRef.current.stopVideo();
+    }
+  };
+
+  const handleSongEnded = async () => {
+    const endedSongId = currentPlayingIdRef.current;
+    if (endedSongId !== null) {
+      await removeFromQueue(endedSongId);
+      // `queue` state update will trigger `useEffect` and auto-play the new first song
+    }
+  };
+
+  // WebSocket integration
+  const { emitQueueUpdate, emitSongAdded, emitSongRemoved, emitSongStarted, onSongStarted, onQueueUpdated, onSongAdded, onSongRemoved, onListenersUpdated } = useQueueSocket();
+
+  useEffect(() => {
+    onQueueUpdated((data) => {
+      setQueue(data.queue);
+    });
+
+    onSongAdded((song) => {
+      setQueue((prev) => {
+        if (prev.find((item) => item.id === song.id)) return prev;
+        return [...prev, song];
+      });
+    });
+
+    onSongRemoved(({ songId }) => {
+      setQueue((prev) => prev.filter((item) => item.id.toString() !== songId.toString()));
+    });
+
+    onSongStarted((data) => {
+      const { songId, startTime } = data;
+      const song = queueRef.current.find((s) => s.id.toString() === songId);
+      if (song && song.id.toString() !== String(currentPlayingIdRef.current)) {
+        const elapsed = (Date.now() - startTime) / 1000;
+        playSong(song, false);
+        setTimeout(() => {
+          if (playerRef.current?.seekTo) {
+            playerRef.current.seekTo(elapsed, true);
+          }
+        }, 1000);
+      }
+    });
+
+    onListenersUpdated((data) => {
+      setListenersOnline(data.count);
+    });
+  }, []);
+
   useEffect(() => {
     const stored = localStorage.getItem("radinho-nickname");
     if (stored) {
       setNickname(stored);
     }
   }, []);
+
+  // Fetch queue when user joins
+  useEffect(() => {
+    if (nickname) {
+      fetchQueue();
+    }
+  }, [nickname]);
+
+  // Auto-play first song in queue when queue data changes
+  useEffect(() => {
+    if (queue.length > 0 && queue[0].id !== currentPlayingId) {
+      playSong(queue[0]);
+    }
+    if (queue.length === 0) {
+      setTitle("No song playing");
+      setVideoId("dQw4w9WgXcQ");
+      setCurrentPlayingId(null);
+      setIsPlaying(false);
+    }
+  }, [queue]);
 
   const joinRoom = () => {
     const cleaned = tempNickname.trim();
@@ -40,21 +188,127 @@ export default function MusicRoom() {
     setNickname(cleaned);
   };
 
-  async function handleSearch() {
-    const res = await fetch(`/api/search?q=${searchQuery}`);
-    const data = await res.json();
-    console.log(data.items, "items");
-    //video Id
-    const item = data.items[0];
-    const videoId = item.id.videoId;
-    setVideoId(videoId);
-    setTitle(item.snippet.title);
-
-    // setResults(data.items);
-    if (ready && playerRef.current && typeof playerRef.current.loadVideoById === 'function') {
-      playerRef.current.loadVideoById(videoId);
+  // Fetch queue from API
+  const fetchQueue = async () => {
+    try {
+      const response = await fetch("/api/songs");
+      if (response.ok) {
+        const data = await response.json();
+        setQueue(
+          data.map((item: any) => ({
+            ...item,
+            djName: item.dj?.name || item.djName || String(item.djId),
+          }))
+        );
+      }
+    } catch (error) {
+      console.error("Failed to fetch queue:", error);
     }
-    setSearchQuery("");
+  };
+
+  // Add song to queue
+  const addToQueue = async (result: SearchResult) => {
+    try {
+      const response = await fetch("/api/songs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          videoId: result.videoId,
+          title: result.title,
+          thumbnail: result.thumbnail.url,
+          djName: nickname || "Anonymous",
+        }),
+      });
+
+      if (response.ok) {
+        const newSong = await response.json();
+        setQueue((prev) => {
+          const updated = [
+            ...prev,
+            {
+              ...newSong,
+              djName: newSong.dj?.name || nickname || "Anonymous",
+            },
+          ];
+          emitQueueUpdate({ queue: updated });
+          return updated;
+        });
+        emitSongAdded({
+          id: newSong.id,
+          title: newSong.title,
+          thumbnail: newSong.thumbnail,
+          videoId: newSong.videoId,
+          djName: newSong.dj?.name || nickname || "Anonymous",
+          dj: newSong.dj,
+          createdAt: newSong.createdAt,
+        });
+      }
+    } catch (error) {
+      console.error("Failed to add song to queue:", error);
+    }
+  };
+
+  const removeFromQueue = async (songId: number) => {
+    try {
+      const response = await fetch(`/api/songs/${songId}`, {
+        method: "DELETE",
+      });
+
+      if (response.ok) {
+        setQueue((prev) => {
+          const updated = prev.filter((song) => song.id !== songId);
+          emitQueueUpdate({ queue: updated });
+          return updated;
+        });
+        emitSongRemoved(songId.toString());
+      } else {
+        console.error("Failed to remove song from queue");
+      }
+    } catch (error) {
+      console.error("Error removing song from queue:", error);
+    }
+  };
+
+  const clearQueue = async () => {
+    try {
+      // Optional: call delete for each song to persist removal through API
+      await Promise.all(
+        queue.map((song) =>
+          fetch(`/api/songs/${song.id}`, {
+            method: "DELETE",
+          })
+        )
+      );
+
+      setQueue([]);
+      emitQueueUpdate({ queue: [] });
+    } catch (error) {
+      console.error("Failed to clear queue:", error);
+    }
+  };
+
+  async function handleSearch() {
+    if (!searchQuery.trim()) {
+      setShowSearchResults(false);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
+      const data = await res.json();
+
+      if (data.results && data.results.length > 0) {
+        setSearchResults(data.results);
+        setShowSearchResults(true);
+      } else {
+        setSearchResults([]);
+        setShowSearchResults(false);
+      }
+    } catch (error) {
+      console.error("Search failed:", error);
+      setSearchResults([]);
+      setShowSearchResults(false);
+    }
   }
 
   useEffect(() => {
@@ -68,6 +322,12 @@ export default function MusicRoom() {
         },
         events: {
           onReady: () => setReady(true),
+          onStateChange: (event: any) => {
+            if (event.data === 0) {
+              // YouTube ended state
+              handleSongEnded();
+            }
+          },
         },
       });
     }
@@ -86,6 +346,13 @@ export default function MusicRoom() {
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (ready && playerRef.current && videoId) {
+      playerRef.current.loadVideoById(videoId);
+      playerRef.current.playVideo();
+    }
+  }, [ready, videoId]);
 
   useEffect(() => {
     if (playerRef.current) {
@@ -150,12 +417,6 @@ export default function MusicRoom() {
     return `${m}:${s < 10 ? "0" + s : s}`;
   }
 
-  const queueSongs = [
-    { title: "Midnight Drive", artist: "Synthwave City", genre: "Synthwave" },
-    { title: "Summer Breeze", artist: "Chill Collective", genre: "Chill" },
-    { title: "Electric Pulse", artist: "Neon Lights", genre: "Electronic" },
-  ];
-
   const connectedUsers = [
     { name: "MusicLover", avatar: "🎵" },
     { name: "BeatMaster", avatar: "🎧" },
@@ -214,7 +475,7 @@ export default function MusicRoom() {
 
         <div className="flex items-center space-x-2 bg-slate-700 px-3 py-1 rounded-full">
           <Users className="w-4 h-4 text-emerald-400" />
-          <span className="text-sm">5 Listeners Online</span>
+          <span className="text-sm">{listenersOnline} Listeners Online</span>
         </div>
       </header>
 
@@ -222,29 +483,21 @@ export default function MusicRoom() {
         {/* Main Content */}
         <div className="flex-1 p-6">
           {/* Turntables */}
-          <div className="flex justify-center items-center space-x-12 mb-8">
-            {/* DJ Turntable */}
-            <div className="text-center">
-              <div className="w-48 h-48 bg-slate-700 rounded-full border-4 border-slate-600 flex items-center justify-center relative mb-4">
-                <div className="w-32 h-32 bg-slate-800 rounded-full flex items-center justify-center">
-                  <div className="w-20 h-20 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-full flex items-center justify-center">
-                    <div className="w-4 h-4 bg-slate-900 rounded-full"></div>
-                  </div>
-                </div>
-                <div className="absolute top-4 right-4 w-2 h-8 bg-slate-400 rounded"></div>
-              </div>
-              <p className="font-medium">DJ Alex</p>
-            </div>
-
-            {/* Empty Turntable */}
-            <div className="text-center">
-              <div className="w-48 h-48 bg-slate-700 rounded-full border-4 border-dashed border-slate-600 flex items-center justify-center mb-4 hover:border-purple-400 transition-colors cursor-pointer">
-                <div className="text-center">
-                  <Plus className="w-8 h-8 mx-auto mb-2 text-slate-400" />
-                  <p className="text-slate-400 text-sm">Take DJ Spot</p>
-                </div>
-              </div>
-            </div>
+          <div className="flex justify-center items-center space-x-4 mb-8">
+            <button
+              onClick={() => {
+                if (queue.length > 0) {
+                  const song = queue[0];
+                  if (song) {
+                    playSong(song);
+                  }
+                }
+              }}
+              className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold"
+            >
+              Sync Playback
+            </button>
+            <span className="text-slate-400">Use this button to force synchronization across listeners.</span>
           </div>
 
           {/* Now Playing */}
@@ -287,6 +540,12 @@ export default function MusicRoom() {
                   <span className="text-purple-400">⚡</span>
                   <span className="text-sm">0</span>
                 </div>
+                <button
+                  onClick={playNextSong}
+                  className="px-3 py-1 rounded-md bg-blue-500 text-white text-xs hover:bg-blue-400"
+                >
+                  Next Track
+                </button>
               </div>
             </div>
 
@@ -329,29 +588,82 @@ export default function MusicRoom() {
         <div className="w-80 bg-slate-800 border-l border-slate-700 flex flex-col">
           {/* Song Queue */}
           <div className="p-4 border-b border-slate-700">
-            <h3 className="font-medium mb-4">Song Queue</h3>
-            <div className="space-y-3">
-              {queueSongs.map((song, index) => (
-                <div key={index} className="bg-slate-700 p-3 rounded-lg">
-                  <p className="font-medium text-sm">{song.title}</p>
-                  <p className="text-slate-400 text-xs">
-                    {song.artist} • {song.genre}
-                  </p>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-medium">Song Queue ({queue.length})</h3>
+              {queue.length > 0 && (
+                <button
+                  onClick={clearQueue}
+                  className="text-xs text-red-300 hover:text-red-100 bg-red-500/20 px-2 py-1 rounded"
+                >
+                  Clear all
+                </button>
+              )}
+            </div>
+            <div className="space-y-3 max-h-96 overflow-y-auto">
+              {queue.length === 0 ? (
+                <div className="text-slate-400 text-sm italic text-center py-4">
+                  No songs in queue. Search and add some music!
                 </div>
-              ))}
+              ) : (
+                queue.map((song) => (
+                  <div key={song.id} className="bg-slate-700 p-3 rounded-lg">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-sm truncate">{song.title}</p>
+                        <p className="text-slate-400 text-xs">
+                          Added by {song.djName || song.djId}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {song.thumbnail && (
+                          <img
+                            src={song.thumbnail}
+                            alt={song.title}
+                            className="w-10 h-10 rounded object-cover"
+                          />
+                        )}
+                        <button
+                          onClick={() => removeFromQueue(song.id)}
+                          className="text-red-300 hover:text-red-100 bg-red-500/20 p-1 rounded"
+                          aria-label="Delete song from queue"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
 
           {/* Search */}
-          <div className="p-4 border-b border-slate-700">
+          <div className="p-4 border-b border-slate-700 relative">
             <div className="flex space-x-2">
-              <Input
-                type="text"
-                placeholder="Search for songs, artists, genres..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-slate-700 border-slate-600 text-white placeholder-slate-400 text-sm"
-              />
+              <div className="flex-1 relative">
+                <Input
+                  type="text"
+                  placeholder="Search for songs, artists, genres..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    // Remove automatic search - only search on button click
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      handleSearch();
+                    }
+                  }}
+                  className="bg-slate-700 border-slate-600 text-white placeholder-slate-400 text-sm"
+                />
+                <SearchResults
+                  results={searchResults}
+                  onSelect={addToQueue}
+                  isVisible={showSearchResults}
+                  onClose={() => setShowSearchResults(false)}
+                />
+              </div>
               <Button
                 size="sm"
                 className="bg-pink-500 hover:bg-pink-600"
@@ -361,7 +673,7 @@ export default function MusicRoom() {
               </Button>
             </div>
             <p className="text-slate-400 text-xs mt-2 italic">
-              Type to search for music...
+              Click search or press Enter to find music...
             </p>
           </div>
 

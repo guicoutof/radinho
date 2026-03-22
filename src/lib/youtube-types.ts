@@ -31,6 +31,7 @@ export interface YouTubePlayer {
   getCurrentTime(): number;
   getDuration(): number;
   getVideoData(): { video_id: string };
+  seekTo(seconds: number, allowSeekAhead?: boolean): void;
 }
 
 declare global {

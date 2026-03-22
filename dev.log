@@ -81,3 +81,5 @@ Prisma Studio is running at: http://localhost:49152
  ○ Compiling / ...
  ✓ Compiled / in 15.9s
  GET / 200 in 2983ms
+   skipping /api/socket (conflict)
+[?25h

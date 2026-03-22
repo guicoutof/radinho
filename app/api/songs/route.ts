@@ -1,24 +1,20 @@
 import { NextResponse } from "next/server";
+import { PrismaClient } from "@prisma/client";
 
-// Mock data for now - Prisma client has import issues
-const mockSongs = [
-  {
-    id: "1",
-    videoId: "dQw4w9WgXcQ",
-    title: "Sample Song 1",
-    djId: "dj1",
-    createdAt: new Date(),
-    dj: { id: "dj1", name: "DJ Alex" }
-  }
-];
+const prisma = new PrismaClient();
 
 export async function GET(req: Request) {
   try {
-    return NextResponse.json(mockSongs);
+    const songs = await prisma.queue.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { dj: true },
+    });
+
+    return NextResponse.json(songs);
   } catch (error) {
-    console.error("Songs fetch error:", error);
+    console.error("Queue fetch error:", error);
     return NextResponse.json(
-      { error: "Failed to fetch songs" },
+      { error: "Failed to fetch queue" },
       { status: 500 }
     );
   }
@@ -27,30 +23,36 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { videoId, djId, title } = body;
+    const { videoId, title, djName, thumbnail } = body;
 
-    if (!videoId || !djId) {
+    // Validate required fields
+    if (!videoId || !title || !djName) {
       return NextResponse.json(
-        { error: "Missing required fields: videoId, djId" },
+        { error: "Missing required fields: videoId, title, djName" },
         { status: 400 }
       );
     }
 
-    const newSong = {
-      id: String(mockSongs.length + 1),
-      videoId,
-      djId,
-      title: title || "Unknown",
-      createdAt: new Date(),
-      dj: { id: djId, name: "DJ User" }
-    };
+    const song = await prisma.queue.create({
+      data: {
+        videoId,
+        title,
+        thumbnail: thumbnail || null,
+        dj: {
+          connectOrCreate: {
+            where: { name: djName },
+            create: { name: djName },
+          },
+        },
+      },
+      include: { dj: true },
+    });
 
-    mockSongs.push(newSong);
-    return NextResponse.json(newSong, { status: 201 });
+    return NextResponse.json(song, { status: 201 });
   } catch (error) {
-    console.error("Song creation error:", error);
+    console.error("Add song error:", error);
     return NextResponse.json(
-      { error: "Failed to add song" },
+      { error: "Failed to add song to queue" },
       { status: 500 }
     );
   }
