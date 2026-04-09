@@ -1,18 +1,7 @@
 "use client";
 
 import { useState } from "react";
-
-interface SearchResult {
-  videoId: string;
-  title: string;
-  thumbnail: {
-    url: string;
-    width: number;
-    height: number;
-  };
-  channelTitle: string;
-  description: string;
-}
+import type { SearchResult } from "@/lib/types";
 
 interface SearchResultsProps {
   results: SearchResult[];

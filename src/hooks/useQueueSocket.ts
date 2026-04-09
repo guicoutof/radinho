@@ -2,22 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { io, Socket } from "socket.io-client";
-
-export interface QueueItem {
-  id: number;
-  videoId: string;
-  title: string;
-  thumbnail?: string;
-  djId?: number;
-  djName?: string;
-  dj?: { id: number; name: string };
-  createdAt: string | Date;
-}
-
-export interface QueueUpdateData {
-  queue: QueueItem[];
-  currentSong?: QueueItem;
-}
+import type { QueueItem, QueueUpdateData } from "@/lib/types";
 
 export function useQueueSocket() {
   const socketRef = useRef<Socket | null>(null);

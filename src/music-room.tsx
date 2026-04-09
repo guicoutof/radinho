@@ -8,30 +8,8 @@ import { Slider } from "@/components/Slider/slider";
 import { SearchResults } from "@/components/SearchResults";
 import { useQueueSocket } from "@/hooks/useQueueSocket";
 import type { YouTubePlayer } from "@/lib/youtube-types";
+import type { SearchResult, QueueItem } from "@/lib/types";
 // YouTube types are declared globally in @/lib/youtube-types.ts
-
-interface SearchResult {
-  videoId: string;
-  title: string;
-  thumbnail: {
-    url: string;
-    width: number;
-    height: number;
-  };
-  channelTitle: string;
-  description: string;
-}
-
-interface QueueItem {
-  id: number;
-  videoId: string;
-  title: string;
-  thumbnail?: string;
-  djId?: number;
-  djName?: string;
-  dj?: { id: number; name: string };
-  createdAt: string | Date;
-}
 
 export default function MusicRoom() {
   const playerRef = useRef<YouTubePlayer | null>(null);
@@ -193,9 +171,11 @@ export default function MusicRoom() {
     try {
       const response = await fetch("/api/songs");
       if (response.ok) {
-        const data = await response.json();
+        const json = await response.json();
+        const data = json.data ?? json; // Handle both old and new format
+        const queueData = Array.isArray(data) ? data : [data];
         setQueue(
-          data.map((item: any) => ({
+          queueData.map((item: any) => ({
             ...item,
             djName: item.dj?.name || item.djName || String(item.djId),
           }))
@@ -221,7 +201,8 @@ export default function MusicRoom() {
       });
 
       if (response.ok) {
-        const newSong = await response.json();
+        const json = await response.json();
+        const newSong = json.data ?? json; // Handle both old and new format
         setQueue((prev) => {
           const updated = [
             ...prev,
@@ -295,10 +276,11 @@ export default function MusicRoom() {
 
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
-      const data = await res.json();
+      const json = await res.json();
+      const data = json.data ?? json.results ?? []; // Handle both old and new format
 
-      if (data.results && data.results.length > 0) {
-        setSearchResults(data.results);
+      if (data && data.length > 0) {
+        setSearchResults(data);
         setShowSearchResults(true);
       } else {
         setSearchResults([]);

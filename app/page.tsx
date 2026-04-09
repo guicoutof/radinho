@@ -1,7 +1,7 @@
-import MusicRoom from "@/music-room";
+import { RoomContainer } from "@/components/RoomContainer";
 
 export default function Home() {
   return (
-    <MusicRoom />
+    <RoomContainer />
   );
 }
