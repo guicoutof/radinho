@@ -181,15 +181,8 @@ export function RoomContainer() {
     );
 
     if (newSong) {
-      setQueue((prev) => [
-        ...prev,
-        {
-          ...newSong,
-          djName: newSong.dj?.name || nickname || "Anonymous",
-        },
-      ]);
-
-      // Emit to other users
+      // State is already updated by addToQueue hook
+      // Only emit socket events to notify other users
       const updated = queue.length > 0 ? [...queue, newSong] : [newSong];
       emitQueueUpdate({ queue: updated });
       emitSongAdded({
@@ -316,8 +309,8 @@ export function RoomContainer() {
                 { name: "BeatMaster", avatar: "🎧" },
                 { name: "RhythmQ", avatar: "🎤" },
                 { name: nickname || "You", avatar: "👤" },
-              ].map((user, index) => (
-                <div key={index} className="text-center">
+              ].map((user) => (
+                <div key={user.name} className="text-center">
                   <div className="w-12 h-12 bg-slate-700 rounded-full flex items-center justify-center mb-1 text-lg">
                     {user.avatar}
                   </div>

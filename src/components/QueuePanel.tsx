@@ -33,9 +33,9 @@ export function QueuePanel({
             No songs in queue. Search and add some music!
           </div>
         ) : (
-          queue.map((song) => (
+          queue.map((song, index) => (
             <QueueItemComponent
-              key={song.id}
+              key={index}
               song={song}
               onRemove={onRemoveSong}
             />
