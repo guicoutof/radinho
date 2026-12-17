@@ -1,7 +1,7 @@
 // Durable Object `Room`: fonte de verdade da rádio (seção 7 do LLD).
 //
-// Passos 2 a 5: esquema SQL, snapshot, sessões, fila, máquina de estados da
-// reprodução, alarm e WebSocket. Votos e busca entram nos passos 7 e 8.
+// Esquema SQL, snapshot, sessões, fila, máquina de estados da reprodução,
+// alarm, WebSocket, votação para pular e busca.
 //
 // Os métodos RPC retornam `RoomResult` em vez de lançar erros: um erro lançado
 // por RPC chega ao Worker sem as propriedades próprias (como `code`).
@@ -24,6 +24,7 @@ import {
   type QueueItem,
   type RoomSnapshot,
   type ServerMessage,
+  type SkipVoteResponse,
   type VideoMeta,
   type VideoSummary,
 } from "@radinho/shared";
@@ -54,6 +55,7 @@ type NowPlayingReason = "started" | "ended" | "skipped";
 export class Room extends DurableObject<Env> {
   private readonly repo: RoomRepo;
   private readonly ulid = new UlidFactory();
+  private readonly disconnected = new WeakSet<WebSocket>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -137,6 +139,58 @@ export class Room extends DurableObject<Env> {
     if (this.repo.startedSince(videoId, now - REPEAT_WINDOW_MS)) return "RECENTLY_PLAYED";
     if (this.repo.countPendingBy(sessionId) >= MAX_PENDING_PER_SESSION) return "QUEUE_LIMIT_REACHED";
     return null;
+  }
+
+  // ---------- votação para pular (seção 7.6) ----------
+
+  async voteSkip(sessionId: string, queueItemId: string): Promise<RoomResult<SkipVoteResponse>> {
+    const currentId = this.repo.getCurrentId();
+    if (currentId === null || currentId !== queueItemId) return fail("NOT_CURRENT_TRACK");
+
+    // Quem adicionou a faixa pula sozinho, mesmo sem estar ouvindo.
+    if (this.repo.getItemOwner(currentId) === sessionId) {
+      const required = requiredVotes(this.listenerSessionIds().length);
+      await this.finishCurrent("skipped");
+      logEvent("skip.by_owner", { sessionId: shortSid(sessionId) });
+      return ok({ skipped: true, votes: 0, required });
+    }
+
+    // Sem esta regra, os votos poderiam passar do número de ouvintes.
+    const listeners = this.listenerSessionIds();
+    if (!listeners.includes(sessionId)) return fail("NOT_LISTENING");
+
+    if (!this.repo.insertVote(currentId, sessionId, Date.now())) return fail("ALREADY_VOTED");
+
+    const tally = await this.evaluateSkip();
+    return ok(tally);
+  }
+
+  /**
+   * Conta os votos de quem ainda está ouvindo e pula se chegou ao necessário.
+   * Roda depois de um voto e sempre que alguém entra ou sai, porque o número
+   * de votos necessários muda com o de ouvintes.
+   */
+  private async evaluateSkip(closing?: WebSocket): Promise<SkipVoteResponse> {
+    const currentId = this.repo.getCurrentId();
+    const listeners = this.listenerSessionIds(closing);
+    const required = requiredVotes(listeners.length);
+    if (currentId === null) return { skipped: false, votes: 0, required };
+
+    const votes = this.repo.countVotesFrom(currentId, listeners);
+    if (votes > 0 && votes >= required) {
+      logEvent("skip.by_vote", { itemId: currentId, votes, required });
+      await this.finishCurrent("skipped");
+      return { skipped: true, votes, required };
+    }
+
+    if (listeners.length > 0) {
+      const rev = this.repo.bumpRev();
+      this.broadcast(
+        { type: "skip.votes_updated", data: { rev, queueItemId: currentId, votes, required } },
+        closing,
+      );
+    }
+    return { skipped: false, votes, required };
   }
 
   // ---------- busca (seção 7.7) ----------
@@ -309,7 +363,11 @@ export class Room extends DurableObject<Env> {
     server.serializeAttachment(newAttachment(sessionId, Date.now()));
 
     server.send(JSON.stringify({ type: "state.snapshot", data: this.getSnapshot() } satisfies ServerMessage));
-    if (!wasListening) this.broadcastPresence();
+    if (!wasListening) {
+      this.broadcastPresence();
+      // Mais ouvintes: o número de votos necessários pode subir.
+      if (this.repo.getCurrentId() !== null) await this.evaluateSkip();
+    }
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -337,7 +395,7 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  override webSocketClose(ws: WebSocket, code: number, reason: string): void {
+  override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
     // Responde ao Close para completar o fechamento.
     try {
       if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code, reason);
@@ -345,19 +403,24 @@ export class Room extends DurableObject<Env> {
     } catch {
       // Já fechado.
     }
-    this.onDisconnect(ws);
+    await this.onDisconnect(ws);
   }
 
-  override webSocketError(ws: WebSocket): void {
-    this.onDisconnect(ws);
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    await this.onDisconnect(ws);
   }
 
-  private onDisconnect(ws: WebSocket): void {
+  private async onDisconnect(ws: WebSocket): Promise<void> {
+    // webSocketClose e webSocketError podem chegar os dois para a mesma conexão.
+    if (this.disconnected.has(ws)) return;
+    this.disconnected.add(ws);
+
     const sessionId = readAttachment(ws)?.sessionId;
     // Outra aba da mesma pessoa continua aberta: o número de ouvintes não mudou.
     if (sessionId && this.listenerSessionIds(ws).includes(sessionId)) return;
     this.broadcastPresence(ws);
-    // Passo 7: reavaliar a votação, porque o número de votos necessários pode cair.
+    // Menos ouvintes: o número de votos necessários pode cair e a faixa ser pulada.
+    if (this.repo.getCurrentId() !== null) await this.evaluateSkip(ws);
   }
 
   private broadcastPresence(closing?: WebSocket): void {

@@ -21,11 +21,4 @@ describe("rotas do Worker", () => {
     expect(res.status).toBe(404);
     expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe("NOT_FOUND");
   });
-
-  it.each([
-    ["POST", "/api/skip-votes"],
-  ])("%s %s ainda responde 501", async (method, path) => {
-    const res = await call(path, { method });
-    expect(res.status).toBe(501);
-  });
 });

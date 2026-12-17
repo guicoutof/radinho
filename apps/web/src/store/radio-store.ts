@@ -36,6 +36,7 @@ export type RadioState = RoomView & {
   enqueue(url: string): Promise<void>;
   removeItem(itemId: string): Promise<void>;
   rename(nickname: string): Promise<void>;
+  voteSkip(): Promise<void>;
 };
 
 export const useRadio = create<RadioState>()((set, get) => ({
@@ -93,6 +94,28 @@ export const useRadio = create<RadioState>()((set, get) => ({
     const saved = await api.renameMe(nickname);
     const me = get().me;
     if (me) set({ me: { ...me, nickname: saved } });
+  },
+
+  async voteSkip() {
+    const current = get().nowPlaying;
+    if (!current) return;
+    const markVoted = () => {
+      const s = get();
+      // Só marca se a faixa ainda é a mesma: o voto não vale para a próxima.
+      if (s.nowPlaying?.id === current.id && s.skip) set({ skip: { ...s.skip, votedByMe: true } });
+    };
+    try {
+      const res = await api.voteSkip(current.id);
+      if (!res.skipped) markVoted();
+    } catch (err) {
+      // O servidor não manda "votei" no snapshot; depois de recarregar, a
+      // resposta ALREADY_VOTED é como o cliente descobre.
+      if (err instanceof api.ApiError && err.code === "ALREADY_VOTED") {
+        markVoted();
+        return;
+      }
+      throw err;
+    }
   },
 }));
 

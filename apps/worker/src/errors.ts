@@ -17,11 +17,3 @@ export function errorJson(c: Context, code: ErrorCode, message: string = errorMe
   const body: ErrorResponse = { error: { code, message } };
   return c.json(body, errorStatus(code) as ContentfulStatusCode);
 }
-
-/**
- * Resposta das rotas que ainda não foram implementadas. Some à medida que os
- * passos da seção 16 do LLD forem feitos, por isso não entra na tabela de erros.
- */
-export function notImplemented(c: Context) {
-  return c.json({ error: { code: "NOT_IMPLEMENTED", message: "Ainda não implementado." } }, 501);
-}

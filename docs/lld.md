@@ -494,7 +494,12 @@ required(listeners) = listeners > 0 ? ceil(listeners * SKIP_RATIO) : ∞
    de `skip.votes_updated`.
 
 A mesma reavaliação do passo 5 roda quando alguém sai, porque o `required` pode
-cair.
+cair, e quando alguém entra, porque ele pode subir. Nos dois casos, se a faixa
+não for pulada, o Room publica `skip.votes_updated` com o novo `required`.
+Fechar uma de duas abas da mesma pessoa não conta como saída.
+
+O snapshot não diz se a pessoa já votou. Depois de recarregar a página, o
+cliente descobre isso pela resposta `ALREADY_VOTED` e desabilita o botão.
 
 ### 7.7 Cota de busca
 
@@ -835,9 +840,9 @@ Definidos em `packages/shared/src/errors.ts`.
 4. Fila por link, `enqueue`, máquina de estados e alarm.
 5. WebSocket: snapshot, eventos, presença, reconexão.
 6. Player, sincronização de relógio e motor de sincronia.
-7. Votação para pular.
-8. Busca com cache e cota. (Feito antes do passo 7, junto com a lista de
-   resultados.)
+7. Votação para pular. ✅
+8. Busca com cache e cota. ✅ (feita antes do passo 7, junto com a lista de
+   resultados)
 9. CSP, logs e deploy.
 
 ## 17. Pendências para depois da v1

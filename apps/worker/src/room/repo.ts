@@ -180,6 +180,22 @@ export class RoomRepo {
     this.sql.exec("UPDATE queue_items SET status = ?, ended_at = ? WHERE id = ?", status, endedAt, id);
   }
 
+  /** Registra o voto. Retorna `false` se a sessão já tinha votado nessa faixa. */
+  insertVote(queueItemId: string, sessionId: string, now: number): boolean {
+    const cursor = this.sql.exec(
+      "INSERT OR IGNORE INTO skip_votes (queue_item_id, session_id, created_at) VALUES (?, ?, ?)",
+      queueItemId,
+      sessionId,
+      now,
+    );
+    return cursor.rowsWritten > 0;
+  }
+
+  getItemOwner(id: string): string | null {
+    const row = this.sql.exec<{ session_id: string }>("SELECT session_id FROM queue_items WHERE id = ?", id).toArray()[0];
+    return row?.session_id ?? null;
+  }
+
   deleteVotes(queueItemId: string): void {
     this.sql.exec("DELETE FROM skip_votes WHERE queue_item_id = ?", queueItemId);
   }

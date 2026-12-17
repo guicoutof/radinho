@@ -342,3 +342,31 @@ button.icon {
 .search-footer {
   border-top: 1px solid var(--border);
 }
+
+/* ---------- pular ---------- */
+
+.skip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.skip-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skip-tally {
+  background: var(--bg);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+.skip .error {
+  margin: 0;
+}

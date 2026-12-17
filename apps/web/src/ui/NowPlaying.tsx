@@ -3,6 +3,7 @@ import { clock } from "../realtime/clock-sync.ts";
 import type { SyncStatus } from "../player/sync-engine.ts";
 import { useRadio } from "../store/radio-store.ts";
 import { PlayerView } from "./PlayerView.tsx";
+import { SkipButton } from "./SkipButton.tsx";
 import { formatDuration } from "./format.ts";
 
 export function NowPlaying() {
@@ -21,6 +22,7 @@ export function NowPlaying() {
             {nowPlaying.channel} · adicionada por {nowPlaying.addedBy.nickname}
           </div>
           <Progress startedAt={nowPlaying.startedAt} durationMs={nowPlaying.durationMs} />
+          <SkipButton />
           <StatusLine status={status} />
         </div>
       ) : (

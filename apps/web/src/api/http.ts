@@ -13,11 +13,13 @@ import {
   RenameResponseSchema,
   RoomSnapshotSchema,
   SearchResponseSchema,
+  SkipVoteResponseSchema,
   errorMessage,
   type ErrorCode,
   type QueueItem,
   type RoomSnapshot,
   type SearchResponse,
+  type SkipVoteResponse,
 } from "@radinho/shared";
 import { z } from "zod";
 
@@ -119,6 +121,12 @@ export function enqueue(url: string): Promise<QueueItem> {
 
 export async function removeItem(itemId: string): Promise<void> {
   await request(`/queue/${encodeURIComponent(itemId)}`, NoContentSchema, { method: "DELETE", auth: true });
+}
+
+// ---------- votação ----------
+
+export function voteSkip(queueItemId: string): Promise<SkipVoteResponse> {
+  return request("/skip-votes", SkipVoteResponseSchema, { method: "POST", body: { queueItemId }, auth: true });
 }
 
 // ---------- busca ----------
