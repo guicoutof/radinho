@@ -80,9 +80,16 @@ function bytesToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/**
+ * Decodifica base64url aceitando só a forma canônica. Sem essa checagem, o
+ * último caractere tem bits que o decodificador ignora, e um mesmo token
+ * teria mais de uma escrita válida (por exemplo, terminar em "A" ou "B").
+ */
 function base64UrlToBytes(text: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]*$/.test(text)) return null;
-  return base64ToBytes(text.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = base64ToBytes(text.replace(/-/g, "+").replace(/_/g, "/"));
+  if (!bytes || bytesToBase64Url(bytes) !== text) return null;
+  return bytes;
 }
 
 function base64ToBytes(text: string): Uint8Array | null {
