@@ -12,6 +12,7 @@ import {
   HISTORY_RETENTION_MS,
   MAX_PENDING_PER_SESSION,
   REPEAT_WINDOW_MS,
+  SEARCH_CACHE_TTL_MS,
   SKIP_RATIO,
   START_DELAY_FROM_IDLE_MS,
   START_DELAY_NEXT_MS,
@@ -24,11 +25,13 @@ import {
   type RoomSnapshot,
   type ServerMessage,
   type VideoMeta,
+  type VideoSummary,
 } from "@radinho/shared";
 import { logEvent, shortSid } from "../log.ts";
 import { countMessage, listenerSessionIds, newAttachment, openSockets, readAttachment } from "./presence.ts";
 import { hitRateLimit } from "./rate-limit.ts";
 import { RoomRepo } from "./repo.ts";
+import { markExhausted, remainingToday, reserveSearch, type ReserveResult } from "./search-quota.ts";
 import { migrate } from "./schema.ts";
 import { UlidFactory } from "./ulid.ts";
 
@@ -134,6 +137,49 @@ export class Room extends DurableObject<Env> {
     if (this.repo.startedSince(videoId, now - REPEAT_WINDOW_MS)) return "RECENTLY_PLAYED";
     if (this.repo.countPendingBy(sessionId) >= MAX_PENDING_PER_SESSION) return "QUEUE_LIMIT_REACHED";
     return null;
+  }
+
+  // ---------- busca (seção 7.7) ----------
+
+  /** Resultados guardados há menos de 24 h para o termo já normalizado, ou null. */
+  searchCached(query: string): VideoSummary[] | null {
+    const row = this.ctx.storage.sql
+      .exec<{ results_json: string; fetched_at: number }>(
+        "SELECT results_json, fetched_at FROM search_cache WHERE query = ?",
+        query,
+      )
+      .toArray()[0];
+    if (!row || Date.now() - row.fetched_at >= SEARCH_CACHE_TTL_MS) return null;
+    try {
+      return JSON.parse(row.results_json) as VideoSummary[];
+    } catch {
+      return null;
+    }
+  }
+
+  storeSearch(query: string, results: VideoSummary[]): void {
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      `INSERT INTO search_cache (query, results_json, fetched_at) VALUES (?, ?, ?)
+       ON CONFLICT(query) DO UPDATE SET results_json = excluded.results_json, fetched_at = excluded.fetched_at`,
+      query,
+      JSON.stringify(results),
+      now,
+    );
+    this.ctx.storage.sql.exec("DELETE FROM search_cache WHERE fetched_at < ?", now - SEARCH_CACHE_TTL_MS);
+  }
+
+  reserveSearch(sessionId: string): ReserveResult {
+    return reserveSearch(this.ctx.storage.sql, sessionId, Date.now());
+  }
+
+  searchRemainingToday(): number {
+    return remainingToday(this.ctx.storage.sql, Date.now());
+  }
+
+  /** O Google respondeu que a cota acabou antes do nosso contador. */
+  markSearchExhausted(): void {
+    markExhausted(this.ctx.storage.sql, Date.now());
   }
 
   // ---------- reprodução (seção 7.3) ----------

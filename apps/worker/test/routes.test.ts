@@ -23,7 +23,6 @@ describe("rotas do Worker", () => {
   });
 
   it.each([
-    ["GET", "/api/search?q=teste"],
     ["POST", "/api/skip-votes"],
   ])("%s %s ainda responde 501", async (method, path) => {
     const res = await call(path, { method });

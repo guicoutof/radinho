@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { NICKNAME_MAX, NicknameSchema, errorMessage } from "@radinho/shared";
 import { useRadio } from "../store/radio-store.ts";
+import { AddTrack } from "./AddTrack.tsx";
 import { colorFor, describeError, formatDuration } from "./format.ts";
 import { NowPlaying } from "./NowPlaying.tsx";
 
@@ -56,50 +57,6 @@ function VolumeControl() {
         onChange={(e) => setVolume(Number(e.target.value))}
       />
     </div>
-  );
-}
-
-function AddTrack() {
-  const enqueue = useRadio((s) => s.enqueue);
-  const [link, setLink] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    const text = link.trim();
-    if (!text) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await enqueue(text);
-      setLink("");
-    } catch (err) {
-      setError(describeError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="card">
-      <form className="row" onSubmit={onSubmit}>
-        <input
-          value={link}
-          placeholder="Cole um link do YouTube"
-          aria-label="Link do YouTube"
-          onChange={(e) => setLink(e.target.value)}
-        />
-        <button type="submit" className="primary" disabled={busy || !link.trim()}>
-          {busy ? "Adicionando…" : "Adicionar"}
-        </button>
-      </form>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-    </section>
   );
 }
 

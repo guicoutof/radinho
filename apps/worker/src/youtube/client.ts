@@ -58,6 +58,39 @@ export async function getVideos(ids: readonly string[], apiKey: string): Promise
   return parsed.data.items.map(toVideoMeta);
 }
 
+const SearchResponse = z.object({
+  items: z.array(z.object({ id: z.object({ videoId: z.string().optional() }) })).default([]),
+});
+
+const SEARCH_MAX_RESULTS = 10;
+
+/**
+ * Busca vídeos por termo (seção 5.4 do LLD). O `search.list` não traz a
+ * duração, então os IDs passam por `getVideos` e só ficam os vídeos que
+ * poderiam entrar na fila.
+ */
+export async function searchVideos(query: string, apiKey: string): Promise<VideoMeta[]> {
+  const url = new URL(`${API_BASE}/search`);
+  url.searchParams.set("part", "snippet");
+  url.searchParams.set("type", "video");
+  url.searchParams.set("videoEmbeddable", "true");
+  url.searchParams.set("maxResults", String(SEARCH_MAX_RESULTS));
+  url.searchParams.set("regionCode", REGION);
+  url.searchParams.set("q", query);
+  url.searchParams.set("key", apiKey);
+
+  const parsed = SearchResponse.safeParse(await callApi(url, "search.list"));
+  if (!parsed.success) {
+    logEvent("youtube.error", { endpoint: "search.list", reason: "unexpected_response" });
+    throw new AppError("YOUTUBE_UNAVAILABLE");
+  }
+  const ids = parsed.data.items.map((i) => i.id.videoId).filter((id): id is string => typeof id === "string");
+  const videos = await getVideos(ids, apiKey);
+  // Mantém a ordem de relevância da busca.
+  const byId = new Map(videos.map((v) => [v.id, v]));
+  return ids.map((id) => byId.get(id)).filter((v): v is VideoMeta => v !== undefined);
+}
+
 async function callApi(url: URL, endpoint: string): Promise<unknown> {
   let res: Response;
   try {
@@ -74,6 +107,8 @@ async function callApi(url: URL, endpoint: string): Promise<unknown> {
       .then((b: unknown) => (b as { error?: { errors?: { reason?: string }[] } }).error?.errors?.[0]?.reason)
       .catch(() => undefined);
     logEvent("youtube.error", { endpoint, status: res.status, reason: reason ?? "unknown" });
+    // A cota de busca do Google acabou antes do nosso contador: mesmo efeito para o usuário.
+    if (endpoint === "search.list" && reason === "quotaExceeded") throw new AppError("SEARCH_QUOTA_EXHAUSTED");
     throw new AppError("YOUTUBE_UNAVAILABLE");
   }
 

@@ -513,6 +513,11 @@ cache com menos de 24 h, responde sem gastar cota → se não, `reserveSearch` �
 `youtube.search` → `storeSearch` → responde. Respostas vindas do cache não
 contam no rate limit.
 
+Se o Google responder `quotaExceeded` antes de o contador chegar a 90 (por
+exemplo, porque a mesma chave é usada em outro lugar), o Room marca o dia como
+esgotado e as próximas buscas respondem `SEARCH_QUOTA_EXHAUSTED` sem chamar o
+YouTube. Os resultados mantêm a ordem de relevância do `search.list`.
+
 ### 7.8 Rate limit genérico (`rate-limit.ts`)
 
 Janela fixa sobre a tabela `counters`: se `now - window_start >= janela`, zera o
@@ -686,7 +691,7 @@ servidor.
 | `RadioScreen` | Layout principal, com os componentes abaixo. |
 | `NowPlaying` | Player (visível, mínimo de 200 × 200 px), título, canal, barra de progresso calculada por `serverNow()`, "adicionada por". |
 | `SkipButton` | Votos e necessários (`2/5`). Para quem adicionou a faixa, o texto muda para "Pular minha música". |
-| `AddTrack` | Campo que aceita link ou termo de busca. Um link adiciona direto. Um termo mostra os resultados e o saldo de buscas do dia. |
+| `AddTrack` | Campo que aceita link ou termo de busca. Um link adiciona direto (o botão diz "Adicionar"). Um termo busca (o botão diz "Buscar") e mostra os resultados numa lista suspensa, como na primeira versão: miniatura, título, canal, duração e a etiqueta "Adicionar", "Na fila" ou "Tocando". Setas e Enter escolhem, Esc fecha. O rodapé mostra o saldo de buscas do dia. |
 | `QueueList` | Itens pendentes, com o botão de remover nos itens da própria pessoa. |
 | `NicknameEditor` | Mostra e edita o apelido, com a validação da seção 6. |
 | `ListenersBadge` | Número de ouvintes. |
@@ -831,7 +836,8 @@ Definidos em `packages/shared/src/errors.ts`.
 5. WebSocket: snapshot, eventos, presença, reconexão.
 6. Player, sincronização de relógio e motor de sincronia.
 7. Votação para pular.
-8. Busca com cache e cota.
+8. Busca com cache e cota. (Feito antes do passo 7, junto com a lista de
+   resultados.)
 9. CSP, logs e deploy.
 
 ## 17. Pendências para depois da v1

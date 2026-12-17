@@ -12,10 +12,12 @@ import {
   QueueItemSchema,
   RenameResponseSchema,
   RoomSnapshotSchema,
+  SearchResponseSchema,
   errorMessage,
   type ErrorCode,
   type QueueItem,
   type RoomSnapshot,
+  type SearchResponse,
 } from "@radinho/shared";
 import { z } from "zod";
 
@@ -117,4 +119,10 @@ export function enqueue(url: string): Promise<QueueItem> {
 
 export async function removeItem(itemId: string): Promise<void> {
   await request(`/queue/${encodeURIComponent(itemId)}`, NoContentSchema, { method: "DELETE", auth: true });
+}
+
+// ---------- busca ----------
+
+export function search(q: string): Promise<SearchResponse> {
+  return request(`/search?q=${encodeURIComponent(q)}`, SearchResponseSchema, { auth: true });
 }
