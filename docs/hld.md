@@ -197,7 +197,7 @@ mostrar "adicionada por X" mesmo depois de uma troca de nome.
 
 - No plano gratuito, estourar um limite bloqueia o serviço até o dia seguinte,
   sem gerar cobrança.
-- O domínio `radinho.pages.dev` (se estiver livre) mantém o custo em zero. Um
+- O endereço gratuito `radinho.bailao.workers.dev` mantém o custo em zero. Um
   domínio próprio custa cerca de R$ 40 a 80 por ano.
 - Alternativas gratuitas avaliadas e descartadas: Supabase Free (pausa o projeto
   depois de uma semana sem uso) e Render Free (o servidor dorme quando fica

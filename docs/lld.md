@@ -854,7 +854,8 @@ Definidos em `packages/shared/src/errors.ts`.
 7. Votação para pular. ✅
 8. Busca com cache e cota. ✅ (feita antes do passo 7, junto com a lista de
    resultados)
-9. CSP, logs e deploy. ✅ Publicado em `https://radinho.guicoutof.workers.dev`.
+9. CSP, logs e deploy. ✅ Publicado em `https://radinho.bailao.workers.dev`
+   (subdomínio da conta: `bailao`).
    Os secrets vão no próprio deploy (`wrangler deploy --secrets-file`), para a
    URL nunca ficar no ar sem eles. A `SESSION_HMAC_KEY` de produção é
    diferente da de desenvolvimento.
