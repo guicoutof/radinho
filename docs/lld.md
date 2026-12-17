@@ -789,10 +789,21 @@ Definidos em `packages/shared/src/errors.ts`.
   sempre parâmetros (`sql.exec("... WHERE id = ?", id)`), nunca concatenação.
 - **Saída:** apelidos e títulos são texto do usuário ou do YouTube. O React já
   escapa o conteúdo, e o código não usa `dangerouslySetInnerHTML`.
-- **Headers:** a resposta da SPA inclui CSP liberando apenas
-  `https://www.youtube.com`, `https://www.youtube-nocookie.com` e
-  `https://i.ytimg.com`, além de
-  `X-Content-Type-Options: nosniff` e `Referrer-Policy: strict-origin-when-cross-origin`.
+- **Headers da SPA** (`apps/web/public/_headers`, aplicado pelos Workers Static
+  Assets): CSP com `default-src 'self'`, scripts de `https://www.youtube.com` e
+  `https://s.ytimg.com`, iframe de `https://www.youtube.com` e
+  `https://www.youtube-nocookie.com`, imagens de `https://i.ytimg.com`,
+  `connect-src 'self'` (API e WebSocket), `frame-ancestors 'none'` e
+  `object-src 'none'`. `style-src` tem `'unsafe-inline'` porque o React usa
+  atributos `style`. Também `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: strict-origin-when-cross-origin` e cache de 1 ano para
+  `/assets/*`, que têm hash no nome.
+- **Headers da API:** o `_headers` não vale para respostas geradas pelo Worker,
+  então um middleware do Hono põe `nosniff`, `Referrer-Policy` e
+  `Cache-Control: no-store` em `/api/*` (menos no upgrade de WebSocket).
+- **Sem eval:** o Zod 4 testa `new Function` ao criar os schemas, e a CSP
+  registraria uma violação. A SPA liga `z.config({ jitless: true })` no
+  primeiro import (`zod-setup.ts`).
 - **Header interno:** o Worker remove qualquer `X-Session-Id` vindo do cliente
   antes de repassar a requisição ao Room.
 - **Token no query string do WebSocket:** pode aparecer em logs. É aceitável
@@ -843,7 +854,7 @@ Definidos em `packages/shared/src/errors.ts`.
 7. Votação para pular. ✅
 8. Busca com cache e cota. ✅ (feita antes do passo 7, junto com a lista de
    resultados)
-9. CSP, logs e deploy.
+9. CSP, logs e deploy. (CSP e logs ✅; deploy depende do `wrangler login`)
 
 ## 17. Pendências para depois da v1
 

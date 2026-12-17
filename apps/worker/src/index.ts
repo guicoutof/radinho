@@ -15,6 +15,16 @@ export { Room } from "./room/room.ts";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
+// Headers das respostas da API (os da SPA ficam em apps/web/public/_headers).
+app.use(async (c, next) => {
+  await next();
+  if (c.res.status === 101) return; // upgrade de WebSocket: headers imutáveis
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  // Estado da rádio e sessões nunca devem ficar em cache.
+  c.header("Cache-Control", "no-store");
+});
+
 app.route("/sessions", sessionRoutes);
 app.route("/state", stateRoutes);
 app.route("/search", searchRoutes);

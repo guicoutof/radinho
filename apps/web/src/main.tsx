@@ -1,3 +1,4 @@
+import "./zod-setup.ts"; // primeiro: configura o Zod antes de qualquer schema
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ensureSession } from "./api/http.ts";

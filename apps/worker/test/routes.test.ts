@@ -16,6 +16,13 @@ describe("rotas do Worker", () => {
     expect(body.listeners).toBe(0);
   });
 
+  it("respostas da API levam headers de segurança e não ficam em cache", async () => {
+    const res = await call("/api/state");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
   it("rota de API desconhecida responde 404 em JSON", async () => {
     const res = await call("/api/nao-existe");
     expect(res.status).toBe(404);

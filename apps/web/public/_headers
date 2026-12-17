@@ -1,0 +1,23 @@
+# Headers dos arquivos estáticos da SPA (seção 12 do LLD).
+# As respostas de /api/* saem do código do Worker e recebem headers lá.
+#
+# CSP:
+# - script-src: a IFrame API vem de www.youtube.com (iframe_api e widgetapi).
+# - frame-src: o player do YouTube.
+# - img-src: miniaturas em i.ytimg.com.
+# - style-src 'unsafe-inline': o React usa atributos style (barra de progresso).
+# - connect-src 'self': API e WebSocket na mesma origem.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; img-src 'self' https://i.ytimg.com data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Arquivos com hash no nome não mudam: cache de 1 ano.
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# Não indexar as URLs de versão de preview.
+https://:version.:subdomain.workers.dev/*
+  X-Robots-Tag: noindex
