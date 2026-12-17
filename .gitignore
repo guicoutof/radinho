@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.wrangler/
+coverage/
+*.log
+
+# segredos locais
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.dev.vars.example

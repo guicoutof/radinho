@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Roda no navegador e no Worker. Usa só APIs comuns aos dois (URL, etc.).
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": ["src", "test"]
+}

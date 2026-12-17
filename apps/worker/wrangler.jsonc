@@ -1,0 +1,22 @@
+{
+  "name": "radinho",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+
+  // A SPA é servida pelos assets. /api/* sempre passa pelo Worker, senão o
+  // fallback de SPA responderia index.html para rotas de API.
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+
+  // Secrets (wrangler secret put; localmente em .dev.vars):
+  //   YT_API_KEY, SESSION_HMAC_KEY
+}

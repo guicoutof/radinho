@@ -1,0 +1,16 @@
+{
+  "name": "radinho",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @radinho/web --filter @radinho/worker dev",
+    "build": "pnpm --filter @radinho/web build",
+    "deploy": "pnpm build && pnpm --filter @radinho/worker deploy",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
