@@ -608,6 +608,7 @@ interface RadioPlayer {
   load(videoId: string, startSeconds: number): void;   // loadVideoById
   cue(videoId: string): void;                          // cueVideoById
   seek(seconds: number): void;                         // seekTo(seconds, true)
+  play(): void;                                        // playVideo (retomar depois de pausa do sistema)
   stop(): void;
   currentTime(): number;
   state(): PlayerState;
@@ -640,8 +641,12 @@ a cada DRIFT_CHECK_INTERVAL_MS, se o estado for "playing":
   se |diff| > DRIFT_SEEK_THRESHOLD_S e passou SEEK_COOLDOWN_MS desde o último seek:
     player.seek(esperado)
 
-ao sair de "buffering" para "playing": força um seek ignorando o cooldown
+ao sair de "buffering" para "playing": força um seek ignorando o cooldown,
+  mas só se a diferença passar do limiar (o próprio seek causa um buffering,
+  e sem o limiar o player entraria em loop)
 ao receber "paused" (sistema operacional ou fone de ouvido): retoma e faz seek
+se o vídeo não começar 4 s depois do load: mostra "toque no vídeo para começar"
+  (navegadores que bloqueiam som sem gesto direto no vídeo, como o Safari do iPhone)
 ao receber erro do player (101/150: embed bloqueado): mostra aviso e fica em silêncio até a próxima faixa
 ```
 

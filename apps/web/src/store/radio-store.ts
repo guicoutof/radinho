@@ -6,19 +6,32 @@
 import type { ServerMessage } from "@radinho/shared";
 import { create } from "zustand";
 import * as api from "../api/http.ts";
+import type { SyncStatus } from "../player/sync-engine.ts";
 import type { ConnectionState } from "../realtime/ws-client.ts";
 import { applyEvent, applySnapshot, initialRoomView, type RoomView } from "./radio-reducer.ts";
 
 type Me = { sessionId: string; nickname: string };
 
+const VOLUME_KEY = "radinho.volume";
+const DEFAULT_VOLUME = 80;
+
 export type RadioState = RoomView & {
   me: Me | null;
   connection: ConnectionState;
+  /** O usuário clicou em "Entrar na rádio" (libera o autoplay). */
+  joined: boolean;
+  playerStatus: SyncStatus;
+  volume: number;
+  muted: boolean;
 
   setMe(me: Me): void;
   setConnection(state: ConnectionState): void;
   handleMessage(msg: ServerMessage): void;
   resync(): Promise<void>;
+  join(): void;
+  setPlayerStatus(status: SyncStatus): void;
+  setVolume(volume: number): void;
+  setMuted(muted: boolean): void;
 
   enqueue(url: string): Promise<void>;
   removeItem(itemId: string): Promise<void>;
@@ -29,9 +42,24 @@ export const useRadio = create<RadioState>()((set, get) => ({
   ...initialRoomView,
   me: null,
   connection: "closed",
+  joined: false,
+  playerStatus: { kind: "idle" },
+  ...loadVolume(),
 
   setMe: (me) => set({ me }),
   setConnection: (connection) => set({ connection }),
+  join: () => set({ joined: true }),
+  setPlayerStatus: (playerStatus) => set({ playerStatus }),
+
+  setVolume(volume) {
+    set({ volume, muted: volume === 0 ? get().muted : false });
+    saveVolume(get());
+  },
+
+  setMuted(muted) {
+    set({ muted });
+    saveVolume(get());
+  },
 
   handleMessage(msg) {
     if (msg.type === "user.nickname_changed") {
@@ -70,4 +98,22 @@ export const useRadio = create<RadioState>()((set, get) => ({
 
 function pickView(s: RadioState): RoomView {
   return { rev: s.rev, nowPlaying: s.nowPlaying, queue: s.queue, skip: s.skip, listeners: s.listeners };
+}
+
+function loadVolume(): { volume: number; muted: boolean } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VOLUME_KEY) ?? "null") as { volume?: unknown; muted?: unknown } | null;
+    const volume = typeof raw?.volume === "number" ? Math.min(100, Math.max(0, raw.volume)) : DEFAULT_VOLUME;
+    return { volume, muted: raw?.muted === true };
+  } catch {
+    return { volume: DEFAULT_VOLUME, muted: false };
+  }
+}
+
+function saveVolume(s: { volume: number; muted: boolean }): void {
+  try {
+    localStorage.setItem(VOLUME_KEY, JSON.stringify({ volume: s.volume, muted: s.muted }));
+  } catch {
+    // Sem localStorage, o volume vale só nesta aba.
+  }
 }
