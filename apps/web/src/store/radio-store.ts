@@ -3,7 +3,7 @@
 // As ações que chamam a API não alteram o estado de forma otimista: a mudança
 // chega pelo evento do servidor.
 
-import type { EnqueuePlaylistResponse, ServerMessage } from "@radinho/shared";
+import { errorMessage, type EnqueuePlaylistResponse, type ServerMessage } from "@radinho/shared";
 import { create } from "zustand";
 import * as api from "../api/http.ts";
 import type { SyncStatus } from "../player/sync-engine.ts";
@@ -39,7 +39,15 @@ export type RadioState = RoomView & {
   clearMine(): Promise<number>;
   rename(nickname: string): Promise<void>;
   voteSkip(): Promise<void>;
+  /** Erro do último envio no chat, para mostrar abaixo do campo. */
+  chatError: string | null;
+  /** Definido por quem cria o WebSocket. Retorna `false` sem conexão. */
+  setChatSender(sender: (text: string) => boolean): void;
+  sendChat(text: string): boolean;
+  clearChatError(): void;
 };
+
+let chatSender: ((text: string) => boolean) | null = null;
 
 export const useRadio = create<RadioState>()((set, get) => ({
   ...initialRoomView,
@@ -47,6 +55,7 @@ export const useRadio = create<RadioState>()((set, get) => ({
   connection: "closed",
   joined: false,
   playerStatus: { kind: "idle" },
+  chatError: null,
   ...loadVolume(),
 
   setMe: (me) => set({ me }),
@@ -64,11 +73,24 @@ export const useRadio = create<RadioState>()((set, get) => ({
     saveVolume(get());
   },
 
+  setChatSender(sender) {
+    chatSender = sender;
+  },
+  sendChat(text) {
+    const sent = chatSender?.(text) ?? false;
+    set({ chatError: sent ? null : "Sem conexão. Tente de novo em instantes." });
+    return sent;
+  },
+  clearChatError: () => set({ chatError: null }),
   handleMessage(msg) {
+    if (msg.type === "chat.error") {
+      set({ chatError: errorMessage(msg.data.code) });
+      return;
+    }
     if (msg.type === "user.nickname_changed") {
       const me = get().me;
       if (me && me.sessionId === msg.data.sessionId) set({ me: { ...me, nickname: msg.data.nickname } });
-      return;
+      // Segue para o reducer, que atualiza o nome na lista de ouvintes.
     }
     const { view, needsResync } = applyEvent(pickView(get()), msg);
     set(view);
@@ -131,6 +153,7 @@ function pickView(s: RadioState): RoomView {
     skip: s.skip,
     listeners: s.listeners,
     listenerNames: s.listenerNames,
+    chat: s.chat,
   };
 }
 

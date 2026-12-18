@@ -1,7 +1,7 @@
 // Schemas Zod compartilhados: REST (seção 6) e WebSocket (seção 8) do LLD.
 
 import { z } from "zod";
-import { NICKNAME_MAX, NICKNAME_MIN } from "./constants.ts";
+import { CHAT_MAX_LENGTH, NICKNAME_MAX, NICKNAME_MIN } from "./constants.ts";
 import { ERROR_CODES } from "./errors.ts";
 import { isVideoId } from "./youtube-url.ts";
 
@@ -46,6 +46,15 @@ export const SkipStateSchema = z.object({
 /** Um ouvinte conectado: sessão e apelido atual. */
 export const ListenerSchema = z.object({ sessionId: z.string(), nickname: z.string() });
 
+export const ChatMessageSchema = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  /** Apelido no momento do envio. */
+  nickname: z.string(),
+  text: z.string(),
+  sentAt: EpochMs,
+});
+
 export const RoomSnapshotSchema = z.object({
   rev: z.number().int().nonnegative(),
   serverTime: EpochMs,
@@ -55,6 +64,8 @@ export const RoomSnapshotSchema = z.object({
   listeners: z.number().int().nonnegative(),
   /** Até LISTENER_NAMES_MAX ouvintes, na ordem em que entraram. */
   listenerNames: z.array(ListenerSchema),
+  /** As últimas CHAT_HISTORY mensagens, da mais antiga para a mais nova. */
+  chat: z.array(ChatMessageSchema),
 });
 
 // ---------- REST: corpos de requisição ----------
@@ -69,6 +80,13 @@ export const EnqueueBodySchema = z.union([
 ]);
 
 export const EnqueuePlaylistBodySchema = z.object({ url: z.string().min(1).max(2048) });
+
+/** Texto do chat: espaços e quebras de linha viram um espaço só. */
+export const ChatTextSchema = z
+  .string()
+  .max(CHAT_MAX_LENGTH * 4)
+  .transform((t) => t.replace(/\s+/g, " ").trim())
+  .pipe(z.string().min(1).max(CHAT_MAX_LENGTH));
 
 export const SkipVoteBodySchema = z.object({
   queueItemId: z.string().min(1),
@@ -146,9 +164,13 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
     z.object({ listeners: z.number().int().nonnegative(), listenerNames: z.array(ListenerSchema) }),
   ),
   msg("user.nickname_changed", z.object({ sessionId: z.string(), nickname: z.string() })),
+  msg("chat.message", ChatMessageSchema),
+  msg("chat.error", z.object({ code: z.enum(["INVALID_CHAT_MESSAGE", "RATE_LIMITED"]) })),
   msg("time.pong", z.object({ t0: z.number(), serverTime: EpochMs })),
 ]);
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   msg("time.ping", z.object({ t0: z.number() })),
+  // O texto é validado pelo Room com ChatTextSchema, para responder chat.error.
+  msg("chat.send", z.object({ text: z.string() })),
 ]);

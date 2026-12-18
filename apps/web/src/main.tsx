@@ -17,6 +17,7 @@ function useRadioConnection() {
       () => undefined,
     );
     const client = new WsClient({ onMessage: handleMessage, onState: setConnection });
+    useRadio.getState().setChatSender((text) => client.sendChat(text));
     client.start();
     return () => client.stop();
   }, []);

@@ -11,6 +11,16 @@ export const MAX_PENDING_PER_SESSION = 50;
 export const PLAYLIST_MAX_TRACKS = 50;
 /** Apelidos de ouvintes enviados aos clientes. Acima disso, só o total. */
 export const LISTENER_NAMES_MAX = 20;
+
+// Chat.
+export const CHAT_MAX_LENGTH = 300;
+/** Mensagens que vão no snapshot para quem entra. */
+export const CHAT_HISTORY = 50;
+/** Mensagens que o cliente guarda na memória enquanto a página está aberta. */
+export const CHAT_CLIENT_MAX = 200;
+export const CHAT_PER_SESSION_PER_WINDOW = 5;
+export const CHAT_WINDOW_MS = 10 * SECOND;
+export const CHAT_RETENTION_MS = 7 * DAY;
 export const START_DELAY_FROM_IDLE_MS = 2000;
 export const START_DELAY_NEXT_MS = 1000;
 export const SKIP_RATIO = 0.5;

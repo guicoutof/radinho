@@ -79,6 +79,11 @@ Ficam em `packages/shared/src/constants.ts`.
 |---|---|---|
 | `MAX_TRACK_DURATION_S` | 600 | Rejeita vídeos com mais de 10 minutos. |
 | `MAX_PENDING_PER_SESSION` | 50 | Itens pendentes por pessoa. O rodízio (seção 7.4) impede que uma pessoa ocupe a rádio. |
+| `CHAT_MAX_LENGTH` | 300 | Caracteres por mensagem do chat, depois de juntar os espaços. |
+| `CHAT_HISTORY` | 50 | Mensagens do chat no snapshot. |
+| `CHAT_CLIENT_MAX` | 200 | Mensagens que o cliente guarda na memória. |
+| `CHAT_PER_SESSION_PER_WINDOW` / `CHAT_WINDOW_MS` | 5 / 10 s | Rate limit do chat por pessoa. |
+| `CHAT_RETENTION_MS` | 7 dias | Mensagens mais antigas são apagadas. |
 | `LISTENER_NAMES_MAX` | 20 | Apelidos de ouvintes enviados aos clientes. Acima disso, só o total. |
 | `PLAYLIST_MAX_TRACKS` | 50 | Faixas lidas de uma playlist (uma página do `playlistItems.list`). |
 | `START_DELAY_FROM_IDLE_MS` | 2000 | Folga ao sair do silêncio. |
@@ -302,7 +307,10 @@ type RoomSnapshot = {
   skip: { votes: number; required: number } | null;
   listeners: number;
   listenerNames: { sessionId: string; nickname: string }[]; // até 20, na ordem de entrada
+  chat: ChatMessage[];       // as últimas 50, da mais antiga para a mais nova
 };
+
+type ChatMessage = { id: string; sessionId: string; nickname: string; text: string; sentAt: number };
 ```
 
 ## 7. Durable Object `Room`
@@ -589,6 +597,19 @@ Janela fixa sobre a tabela `counters`: se `now - window_start >= janela`, zera o
 contador. Depois incrementa e compara com o limite. Para este volume, a precisão
 de uma janela fixa basta.
 
+### 7.9 Chat
+
+- Tabela `chat_messages (id, session_id, nickname_snapshot, text, sent_at)`,
+  criada na migração 2, com índice em `sent_at`.
+- `chat.send` chega pelo WebSocket. O Room valida o texto com `ChatTextSchema`
+  (espaços e quebras de linha viram um espaço só, de 1 a 300 caracteres),
+  aplica o rate limit `chat:<sid>` (5 a cada 10 s), grava com ID em ULID e o
+  apelido atual, apaga as mensagens com mais de 7 dias e faz broadcast de
+  `chat.message`. Recusas voltam como `chat.error` só para quem mandou.
+- Mensagens do chat não mudam o `rev`. O cliente junta as do snapshot com as
+  que já tem na tela, sem repetir, em ordem de ID.
+- Não há moderação, como nos apelidos. O texto é mostrado como texto puro.
+
 ## 8. Protocolo WebSocket
 
 Todas as mensagens são JSON no formato `{ "type": string, "data": object }`,
@@ -604,6 +625,8 @@ validadas por Zod nas duas pontas.
 | `skip.votes_updated` | `{ rev, queueItemId, votes, required }` | Voto novo ou mudança de ouvintes. |
 | `presence.count` | `{ listeners, listenerNames }` | Alguém entrou ou saiu. |
 | `user.nickname_changed` | `{ sessionId, nickname }` | Troca de apelido. |
+| `chat.message` | `ChatMessage` | Mensagem nova no chat (vai também para quem mandou). |
+| `chat.error` | `{ code: "INVALID_CHAT_MESSAGE" \| "RATE_LIMITED" }` | O `chat.send` foi recusado. Só para quem mandou. |
 | `time.pong` | `{ t0, serverTime }` | Resposta ao ping. |
 
 **Cliente → servidor**
@@ -611,6 +634,7 @@ validadas por Zod nas duas pontas.
 | Tipo | `data` |
 |---|---|
 | `time.ping` | `{ t0 }` |
+| `chat.send` | `{ text }` |
 
 Regras:
 
@@ -761,6 +785,8 @@ servidor.
 | `NicknameEditor` | Mostra e edita o apelido, com a validação da seção 6. |
 | `ListenersBadge` | Número de ouvintes. |
 | `VolumeControl` | Volume e mudo. |
+| `Chat` | Mensagens com apelido (na cor da sessão) e hora, campo de até 300 caracteres. Desce sozinho quando chega mensagem, a menos que a pessoa tenha subido para ler. Se o servidor recusar o envio, o texto volta ao campo. Só aparece depois de "Entrar na rádio". |
+| `MobileTabs` | Abaixo de 960 px: abas "Fila \| Chat" abaixo do player, com o número de mensagens novas na aba do chat. A partir de 960 px, o chat vira uma coluna fixa à direita. |
 
 ## 10. Sequências
 

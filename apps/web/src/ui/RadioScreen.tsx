@@ -1,26 +1,101 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
 import { NICKNAME_MAX, NicknameSchema, errorMessage } from "@radinho/shared";
 import { useRadio } from "../store/radio-store.ts";
 import { AddTrack } from "./AddTrack.tsx";
+import { Chat } from "./Chat.tsx";
 import { colorFor, describeError, formatDuration } from "./format.ts";
 import { NowPlaying } from "./NowPlaying.tsx";
 
+/** A partir desta largura o chat vira uma coluna ao lado. Abaixo, fica numa aba. */
+const WIDE_QUERY = "(min-width: 960px)";
+
+function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia(query);
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(query).matches,
+  );
+}
+
 export function RadioScreen() {
+  const wide = useMediaQuery(WIDE_QUERY);
+  // O player fica sempre na mesma posição da árvore, para não ser recriado
+  // quando a largura da janela muda.
   return (
-    <main className="radio">
-      <header className="radio-header">
-        <h1>📻 Radinho</h1>
-        <div className="header-side">
-          <ListenersBadge />
-          <NicknameEditor />
-        </div>
-      </header>
-      <ListenerNames />
-      <NowPlaying />
-      <VolumeControl />
-      <AddTrack />
-      <QueueList />
+    <main className={wide ? "radio radio-wide" : "radio"}>
+      <div className="radio-main">
+        <header className="radio-header">
+          <h1>📻 Radinho</h1>
+          <div className="header-side">
+            <ListenersBadge />
+            <NicknameEditor />
+          </div>
+        </header>
+        <ListenerNames />
+        <NowPlaying />
+        <VolumeControl />
+        {wide ? (
+          <>
+            <AddTrack />
+            <QueueList />
+          </>
+        ) : (
+          <MobileTabs />
+        )}
+      </div>
+      {wide && (
+        <aside className="radio-side">
+          <Chat />
+        </aside>
+      )}
     </main>
+  );
+}
+
+type Tab = "queue" | "chat";
+
+/** No celular: abas "Fila | Chat", com o número de mensagens novas na aba do chat. */
+function MobileTabs() {
+  const [tab, setTab] = useState<Tab>("queue");
+  const messages = useRadio((s) => s.chat);
+  const me = useRadio((s) => s.me);
+  const lastId = messages[messages.length - 1]?.id ?? "";
+  const [seenId, setSeenId] = useState(lastId);
+
+  // Com o chat aberto, tudo que chega já foi visto.
+  useEffect(() => {
+    if (tab === "chat") setSeenId(lastId);
+  }, [tab, lastId]);
+
+  const unread = tab === "chat" ? 0 : messages.filter((m) => m.id > seenId && m.sessionId !== me?.sessionId).length;
+
+  return (
+    <>
+      <div className="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "queue"} onClick={() => setTab("queue")}>
+          Fila
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}>
+          Chat
+          {unread > 0 && (
+            <span className="tab-badge" aria-label={`${unread} mensagens novas`}>
+              {unread > 99 ? "99+" : unread}
+            </span>
+          )}
+        </button>
+      </div>
+      {tab === "queue" ? (
+        <>
+          <AddTrack />
+          <QueueList />
+        </>
+      ) : (
+        <Chat />
+      )}
+    </>
   );
 }
 

@@ -136,6 +136,13 @@ export class WsClient {
     this.pingInterval = setInterval(() => this.ping(), CLOCK_SYNC_INTERVAL_MS);
   }
 
+  /** Envia uma mensagem do chat. Retorna `false` se a conexão não estiver aberta. */
+  sendChat(text: string): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.send({ type: "chat.send", data: { text } });
+    return true;
+  }
+
   private ping(): void {
     this.send({ type: "time.ping", data: { t0: clock.pingTime() } });
   }

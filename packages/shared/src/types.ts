@@ -5,6 +5,7 @@ export type VideoSummary = z.infer<typeof S.VideoSummarySchema>;
 export type QueueItem = z.infer<typeof S.QueueItemSchema>;
 export type NowPlaying = z.infer<typeof S.NowPlayingSchema>;
 export type Listener = z.infer<typeof S.ListenerSchema>;
+export type ChatMessage = z.infer<typeof S.ChatMessageSchema>;
 export type SkipState = z.infer<typeof S.SkipStateSchema>;
 export type RoomSnapshot = z.infer<typeof S.RoomSnapshotSchema>;
 

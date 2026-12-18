@@ -1,6 +1,6 @@
 // Consultas SQL do Room. Sempre com parâmetros, nunca com concatenação.
 
-import type { NowPlaying, QueueItem, VideoMeta } from "@radinho/shared";
+import type { ChatMessage, NowPlaying, QueueItem, VideoMeta } from "@radinho/shared";
 import { roundRobin } from "./round-robin.ts";
 
 export type ItemStatus = "pending" | "playing" | "played" | "skipped" | "removed";
@@ -201,6 +201,35 @@ export class RoomRepo {
 
   deleteVotes(queueItemId: string): void {
     this.sql.exec("DELETE FROM skip_votes WHERE queue_item_id = ?", queueItemId);
+  }
+
+  // ---------- chat ----------
+
+  insertChat(msg: ChatMessage): void {
+    this.sql.exec(
+      "INSERT INTO chat_messages (id, session_id, nickname_snapshot, text, sent_at) VALUES (?, ?, ?, ?, ?)",
+      msg.id,
+      msg.sessionId,
+      msg.nickname,
+      msg.text,
+      msg.sentAt,
+    );
+  }
+
+  /** As últimas `limit` mensagens, da mais antiga para a mais nova. */
+  listChat(limit: number): ChatMessage[] {
+    return this.sql
+      .exec<{ id: string; session_id: string; nickname_snapshot: string; text: string; sent_at: number }>(
+        "SELECT id, session_id, nickname_snapshot, text, sent_at FROM chat_messages ORDER BY id DESC LIMIT ?",
+        limit,
+      )
+      .toArray()
+      .reverse()
+      .map((r) => ({ id: r.id, sessionId: r.session_id, nickname: r.nickname_snapshot, text: r.text, sentAt: r.sent_at }));
+  }
+
+  deleteChatBefore(before: number): void {
+    this.sql.exec("DELETE FROM chat_messages WHERE sent_at < ?", before);
   }
 
   /** Apaga o histórico antigo (seção 7.3, passo 5) e contadores vencidos. */

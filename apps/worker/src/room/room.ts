@@ -8,6 +8,12 @@
 
 import { DurableObject } from "cloudflare:workers";
 import {
+  CHAT_HISTORY,
+  CHAT_PER_SESSION_PER_WINDOW,
+  CHAT_RETENTION_MS,
+  CHAT_WINDOW_MS,
+  ChatTextSchema,
+  type ChatMessage,
   ENQUEUE_PER_SESSION_PER_MIN,
   HISTORY_RETENTION_MS,
   LISTENER_NAMES_MAX,
@@ -412,6 +418,7 @@ export class Room extends DurableObject<Env> {
         : null,
       listeners: listenerIds.length,
       listenerNames: this.listenerNames(listenerIds),
+      chat: this.repo.listChat(CHAT_HISTORY),
     };
   }
 
@@ -471,7 +478,38 @@ export class Room extends DurableObject<Env> {
       case "time.ping":
         this.send(ws, { type: "time.pong", data: { t0: parsed.data.data.t0, serverTime: Date.now() } });
         break;
+      case "chat.send": {
+        const sessionId = readAttachment(ws)?.sessionId;
+        if (!sessionId) return;
+        const result = this.sendChat(sessionId, parsed.data.data.text);
+        if (!result.ok) this.send(ws, { type: "chat.error", data: { code: result.code } });
+        break;
+      }
     }
+  }
+
+  // ---------- chat ----------
+
+  /** Grava a mensagem e envia para todos (inclusive quem mandou). */
+  sendChat(sessionId: string, rawText: string): { ok: true } | { ok: false; code: "INVALID_CHAT_MESSAGE" | "RATE_LIMITED" } {
+    const text = ChatTextSchema.safeParse(rawText);
+    if (!text.success) return { ok: false, code: "INVALID_CHAT_MESSAGE" };
+    const nickname = this.repo.getNickname(sessionId);
+    if (nickname === null) return { ok: false, code: "INVALID_CHAT_MESSAGE" };
+
+    const now = Date.now();
+    if (!hitRateLimit(this.ctx.storage.sql, `chat:${sessionId}`, CHAT_WINDOW_MS, CHAT_PER_SESSION_PER_WINDOW, now)) {
+      return { ok: false, code: "RATE_LIMITED" };
+    }
+
+    const message: ChatMessage = { id: this.ulid.next(now), sessionId, nickname, text: text.data, sentAt: now };
+    this.ctx.storage.transactionSync(() => {
+      this.repo.insertChat(message);
+      this.repo.deleteChatBefore(now - CHAT_RETENTION_MS);
+    });
+    logEvent("chat.sent", { sessionId: shortSid(sessionId), length: message.text.length });
+    this.broadcast({ type: "chat.message", data: message });
+    return { ok: true };
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {

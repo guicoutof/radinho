@@ -1,6 +1,6 @@
-import type { NowPlaying, QueueItem, RoomSnapshot } from "@radinho/shared";
+import { CHAT_CLIENT_MAX, type NowPlaying, type QueueItem, type RoomSnapshot } from "@radinho/shared";
 import { describe, expect, it } from "vitest";
-import { applyEvent, applySnapshot, initialRoomView, type RoomView } from "./radio-reducer.ts";
+import { applyEvent, applySnapshot, initialRoomView, mergeChat, type RoomView } from "./radio-reducer.ts";
 
 function item(id: string): QueueItem {
   return {
@@ -20,7 +20,7 @@ function playing(id: string): NowPlaying {
 }
 
 function snapshot(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
-  return { rev: 10, serverTime: 0, nowPlaying: null, queue: [], skip: null, listeners: 2, listenerNames: [], ...over };
+  return { rev: 10, serverTime: 0, nowPlaying: null, queue: [], skip: null, listeners: 2, listenerNames: [], chat: [], ...over };
 }
 
 const base: RoomView = applySnapshot(initialRoomView, snapshot(), true);
@@ -135,5 +135,33 @@ describe("nomes dos ouvintes", () => {
   it("troca de apelido de quem não está na lista não muda nada", () => {
     const r = applyEvent(withNames, { type: "user.nickname_changed", data: { sessionId: "z", nickname: "Zé" } });
     expect(r.view).toBe(withNames);
+  });
+});
+
+describe("chat", () => {
+  const msg = (id: string, text = id) => ({ id, sessionId: "s", nickname: "Ana", text, sentAt: 0 });
+
+  it("chat.message acrescenta no fim e não depende de rev", () => {
+    const r = applyEvent(base, { type: "chat.message", data: msg("01A") });
+    expect(r.view.chat.map((m) => m.id)).toEqual(["01A"]);
+    expect(r.view.rev).toBe(base.rev);
+  });
+
+  it("não repete mensagem que chega duas vezes", () => {
+    const once = applyEvent(base, { type: "chat.message", data: msg("01A") }).view;
+    expect(applyEvent(once, { type: "chat.message", data: msg("01A") }).view.chat).toHaveLength(1);
+  });
+
+  it("o snapshot junta com as mensagens que já estavam na tela, em ordem", () => {
+    const view = { ...base, chat: [msg("01A"), msg("01B")] };
+    const r = applyEvent(view, { type: "state.snapshot", data: snapshot({ chat: [msg("01B"), msg("01C")] }) });
+    expect(r.view.chat.map((m) => m.id)).toEqual(["01A", "01B", "01C"]);
+  });
+
+  it(`guarda só as últimas ${CHAT_CLIENT_MAX}`, () => {
+    const many = Array.from({ length: CHAT_CLIENT_MAX + 5 }, (_, i) => msg(String(i).padStart(4, "0")));
+    const merged = mergeChat([], many);
+    expect(merged).toHaveLength(CHAT_CLIENT_MAX);
+    expect(merged[0]!.id).toBe("0005");
   });
 });

@@ -1,6 +1,15 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { CreateSessionResponseSchema, LISTENER_NAMES_MAX, ServerMessageSchema, type ServerMessage } from "@radinho/shared";
+import {
+  CHAT_HISTORY,
+  CHAT_MAX_LENGTH,
+  CHAT_PER_SESSION_PER_WINDOW,
+  CHAT_RETENTION_MS,
+  CreateSessionResponseSchema,
+  LISTENER_NAMES_MAX,
+  ServerMessageSchema,
+  type ServerMessage,
+} from "@radinho/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { signToken } from "../src/auth/token.ts";
 import type { Room } from "../src/room/room.ts";
@@ -250,5 +259,89 @@ describe("eventos", () => {
     );
     const changed = await client.next("user.nickname_changed");
     expect(changed.data).toEqual({ sessionId: s.sessionId, nickname: "Nova Ana" });
+  });
+});
+
+describe("chat", () => {
+  it("entrega a mensagem para todos, com o apelido do momento", async () => {
+    const sa = await newSession();
+    const a = await connect(sa.token);
+    const b = await connect((await newSession()).token);
+    await a.next("state.snapshot");
+    await b.next("state.snapshot");
+
+    a.send({ type: "chat.send", data: { text: "  oi\n\npessoal  " } });
+    const got = await b.next("chat.message");
+    expect(got.data).toMatchObject({ sessionId: sa.sessionId, nickname: sa.nickname, text: "oi pessoal" });
+    expect((await a.next("chat.message")).data.id).toBe(got.data.id);
+  });
+
+  it("quem entra depois recebe o histórico no snapshot, em ordem", async () => {
+    const a = await connect((await newSession()).token);
+    await a.next("state.snapshot");
+    a.send({ type: "chat.send", data: { text: "primeira" } });
+    await a.next("chat.message");
+    a.send({ type: "chat.send", data: { text: "segunda" } });
+    await a.next("chat.message");
+
+    const late = await connect((await newSession()).token);
+    const snap = await late.next("state.snapshot");
+    expect(snap.data.chat.map((m) => m.text)).toEqual(["primeira", "segunda"]);
+  });
+
+  it(`o snapshot leva só as últimas ${CHAT_HISTORY}`, async () => {
+    const total = CHAT_HISTORY + 3;
+    await runInDurableObject(mainRoom(), (_room: Room, state) => {
+      for (let i = 0; i < total; i++) {
+        state.storage.sql.exec(
+          "INSERT INTO chat_messages VALUES (?, 's', 'Ana', ?, ?)",
+          `01${String(i).padStart(4, "0")}`,
+          `m${i}`,
+          Date.now(),
+        );
+      }
+    });
+    const chat = (await mainRoom().getSnapshot()).chat;
+    expect(chat).toHaveLength(CHAT_HISTORY);
+    expect(chat[0]!.text).toBe("m3");
+    expect(chat.at(-1)!.text).toBe(`m${total - 1}`);
+  });
+
+  it("recusa texto vazio ou longo demais com chat.error, sem fechar a conexão", async () => {
+    const a = await connect((await newSession()).token);
+    await a.next("state.snapshot");
+    a.send({ type: "chat.send", data: { text: "   " } });
+    expect((await a.next("chat.error")).data.code).toBe("INVALID_CHAT_MESSAGE");
+    a.send({ type: "chat.send", data: { text: "x".repeat(CHAT_MAX_LENGTH + 1) } });
+    expect((await a.next("chat.error")).data.code).toBe("INVALID_CHAT_MESSAGE");
+    expect(a.messages.some((m) => m.type === "chat.message")).toBe(false);
+  });
+
+  it(`limita ${CHAT_PER_SESSION_PER_WINDOW} mensagens a cada 10 s por pessoa`, async () => {
+    const a = await connect((await newSession()).token);
+    const b = await connect((await newSession()).token);
+    await a.next("state.snapshot");
+    await b.next("state.snapshot");
+    for (let i = 0; i <= CHAT_PER_SESSION_PER_WINDOW; i++) a.send({ type: "chat.send", data: { text: `m${i}` } });
+    expect((await a.next("chat.error")).data.code).toBe("RATE_LIMITED");
+    expect(a.messages.filter((m) => m.type === "chat.message")).toHaveLength(CHAT_PER_SESSION_PER_WINDOW);
+
+    // Outra pessoa continua podendo escrever.
+    b.send({ type: "chat.send", data: { text: "eu posso" } });
+    expect((await a.next("chat.message")).data.text).toBe("eu posso");
+  });
+
+  it("apaga mensagens com mais de 7 dias ao gravar uma nova", async () => {
+    await runInDurableObject(mainRoom(), (_room: Room, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO chat_messages VALUES ('00OLD', 's', 'Ana', 'velha', ?)",
+        Date.now() - CHAT_RETENTION_MS - 1000,
+      );
+    });
+    const a = await connect((await newSession()).token);
+    await a.next("state.snapshot");
+    a.send({ type: "chat.send", data: { text: "nova" } });
+    await a.next("chat.message");
+    expect((await mainRoom().getSnapshot()).chat.map((m) => m.text)).toEqual(["nova"]);
   });
 });

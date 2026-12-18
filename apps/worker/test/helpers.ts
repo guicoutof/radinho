@@ -75,6 +75,7 @@ export function resetRoom(stub: RoomStub) {
     sql.exec("DELETE FROM skip_votes");
     sql.exec("DELETE FROM queue_items");
     sql.exec("DELETE FROM counters");
+    sql.exec("DELETE FROM chat_messages");
     sql.exec("UPDATE room_state SET current_item_id = NULL WHERE id = 1");
     await state.storage.deleteAlarm();
   });

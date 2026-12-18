@@ -1,5 +1,5 @@
 // Tabela de erros da seção 11 do LLD.
-import { MAX_PENDING_PER_SESSION } from "./constants.ts";
+import { CHAT_MAX_LENGTH, MAX_PENDING_PER_SESSION } from "./constants.ts";
 
 
 export const ERRORS = {
@@ -14,6 +14,7 @@ export const ERRORS = {
   TOO_LONG: { status: 422, message: "Músicas de até 10 minutos." },
   DUPLICATE_IN_QUEUE: { status: 422, message: "Essa música já está na fila." },
   QUEUE_LIMIT_REACHED: { status: 422, message: `Você já tem ${MAX_PENDING_PER_SESSION} músicas na fila.` },
+  INVALID_CHAT_MESSAGE: { status: 400, message: `Escreva de 1 a ${CHAT_MAX_LENGTH} caracteres.` },
   RATE_LIMITED: { status: 429, message: "Calma, tente de novo em instantes." },
   SEARCH_QUOTA_EXHAUSTED: { status: 503, message: "A busca de hoje acabou. Cole o link do YouTube." },
   NOT_PENDING: { status: 409, message: "Essa música já começou a tocar." },

@@ -61,6 +61,17 @@ export const MIGRATIONS: readonly string[] = [
     count        INTEGER NOT NULL
   );
   `,
+  // 2: chat
+  `
+  CREATE TABLE chat_messages (
+    id                TEXT PRIMARY KEY,
+    session_id        TEXT NOT NULL,
+    nickname_snapshot TEXT NOT NULL,
+    text              TEXT NOT NULL,
+    sent_at           INTEGER NOT NULL
+  );
+  CREATE INDEX idx_chat_sent_at ON chat_messages (sent_at);
+  `,
 ];
 
 const SCHEMA_VERSION_KEY = "schema_version";

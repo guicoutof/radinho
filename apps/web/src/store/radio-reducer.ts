@@ -4,10 +4,12 @@
 // - Eventos com `rev` menor ou igual ao último visto são descartados.
 // - Um salto de `rev` indica evento perdido: o evento é aplicado (ele traz a
 //   lista ou a faixa completa) e o chamador relê o estado com GET /api/state.
-// - Eventos sem `rev` (presença, apelido) são sempre aplicados.
+// - Eventos sem `rev` (presença, apelido, chat) são sempre aplicados.
 
 import {
+  CHAT_CLIENT_MAX,
   SKIP_RATIO,
+  type ChatMessage,
   type Listener,
   type NowPlaying,
   type QueueItem,
@@ -26,6 +28,8 @@ export type RoomView = {
   listeners: number;
   /** Até LISTENER_NAMES_MAX ouvintes, na ordem em que entraram. */
   listenerNames: Listener[];
+  /** Mensagens do chat, da mais antiga para a mais nova (até CHAT_CLIENT_MAX). */
+  chat: ChatMessage[];
 };
 
 export const initialRoomView: RoomView = {
@@ -35,6 +39,7 @@ export const initialRoomView: RoomView = {
   skip: null,
   listeners: 0,
   listenerNames: [],
+  chat: [],
 };
 
 export type ApplyResult = { view: RoomView; needsResync: boolean };
@@ -52,7 +57,17 @@ export function applySnapshot(view: RoomView, snap: RoomSnapshot, force: boolean
     skip: snap.skip ? { ...snap.skip, votedByMe: false } : null,
     listeners: snap.listeners,
     listenerNames: snap.listenerNames,
+    // O snapshot traz só as últimas mensagens: junta com as que já estavam na tela.
+    chat: mergeChat(view.chat, snap.chat),
   };
+}
+
+/** Junta mensagens sem repetir, em ordem de ID (ULID), guardando as últimas CHAT_CLIENT_MAX. */
+export function mergeChat(current: readonly ChatMessage[], incoming: readonly ChatMessage[]): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>();
+  for (const m of current) byId.set(m.id, m);
+  for (const m of incoming) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(-CHAT_CLIENT_MAX);
 }
 
 export function applyEvent(view: RoomView, msg: ServerMessage): ApplyResult {
@@ -73,6 +88,10 @@ export function applyEvent(view: RoomView, msg: ServerMessage): ApplyResult {
       return { view: { ...view, listenerNames }, needsResync: false };
     }
 
+    case "chat.message":
+      return { view: { ...view, chat: mergeChat(view.chat, [msg.data]) }, needsResync: false };
+
+    case "chat.error":
     case "time.pong":
       return { view, needsResync: false };
 

@@ -16,6 +16,7 @@ describe("migrações do Room", () => {
         .map((r) => r.name);
       expect(tables).toEqual(
         expect.arrayContaining([
+          "chat_messages",
           "counters",
           "meta",
           "queue_items",
