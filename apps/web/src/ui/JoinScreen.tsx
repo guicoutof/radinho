@@ -14,7 +14,6 @@ export function JoinScreen() {
   return (
     <main className="join">
       <h1>📻 Radinho</h1>
-      <p className="muted">Todo mundo ouvindo a mesma música, no mesmo ponto.</p>
 
       <div className="card join-card">
         {rev < 0 ? (

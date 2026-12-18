@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractVideoId } from "../src/youtube-url.ts";
+import { extractPlaylistId, extractVideoId, isYouTubeUrl } from "../src/youtube-url.ts";
 
 const ID = "dQw4w9WgXcQ";
 
@@ -45,4 +45,47 @@ describe("extractVideoId", () => {
   ])("rejeita %s", (input) => {
     expect(extractVideoId(input)).toBeNull();
   });
+});
+
+const PL = "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG";
+
+describe("extractPlaylistId", () => {
+  it.each([
+    [`https://www.youtube.com/playlist?list=${PL}`],
+    [`youtube.com/playlist?list=${PL}&si=abc`],
+    [`https://music.youtube.com/playlist?list=${PL}`],
+    [`https://www.youtube.com/watch?v=${ID}&list=${PL}&index=3`],
+    [`https://www.youtube.com/watch?list=${PL}&v=${ID}`],
+    [`https://youtu.be/${ID}?list=${PL}`],
+    [`https://music.youtube.com/playlist?list=OLAK5uy_kQrDfW4dVe8hBhxhKQNCY7cF8SL3Ib1gM`],
+    // mix aberto a partir de um vídeo, como o YouTube gera
+    [`https://www.youtube.com/watch?v=eVli-tstM5E&list=RDeVli-tstM5E&start_radio=1&rv=eVli-tstM5E`],
+    [`https://www.youtube.com/playlist?list=RDCLAK5uy_abcdefghijklmnop`],
+  ])("aceita %s", (input) => {
+    expect(extractPlaylistId(input)).toBe(new URL(input.startsWith("http") ? input : `https://${input}`).searchParams.get("list"));
+  });
+
+  it.each([
+    [`https://www.youtube.com/watch?v=${ID}`],
+    [`https://www.youtube.com/playlist?list=WL`], // privada
+    [`https://www.youtube.com/playlist?list=LL`], // privada
+    [`https://www.youtube.com/playlist?list=PL<script>`],
+    [`https://evil.com/playlist?list=${PL}`],
+    [PL],
+    ["lofi hip hop"],
+  ])("rejeita %s", (input) => {
+    expect(extractPlaylistId(input)).toBeNull();
+  });
+});
+
+describe("isYouTubeUrl", () => {
+  it.each([[`https://www.youtube.com/channel/abc`], [`youtu.be/`], [`https://m.youtube.com/`]])("%s é do YouTube", (input) => {
+    expect(isYouTubeUrl(input)).toBe(true);
+  });
+  it.each([[ID], ["lofi hip hop"], ["https://vimeo.com/1"], ["https://youtube.com.evil.com/watch"]])(
+    "%s não é",
+    (input) => {
+      expect(isYouTubeUrl(input)).toBe(false);
+    },
+  );
 });

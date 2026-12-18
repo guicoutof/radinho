@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { NICKNAME_MAX, NicknameSchema, errorMessage } from "@radinho/shared";
 import { useRadio } from "../store/radio-store.ts";
 import { AddTrack } from "./AddTrack.tsx";
@@ -10,13 +10,16 @@ export function RadioScreen() {
     <main className="radio">
       <header className="radio-header">
         <h1>📻 Radinho</h1>
-        <ListenersBadge />
+        <div className="header-side">
+          <ListenersBadge />
+          <NicknameEditor />
+        </div>
       </header>
+      <ListenerNames />
       <NowPlaying />
       <VolumeControl />
       <AddTrack />
       <QueueList />
-      <NicknameEditor />
     </main>
   );
 }
@@ -29,6 +32,38 @@ function ListenersBadge() {
       <span className={`dot ${connection === "open" ? "on" : "off"}`} /> {listeners}{" "}
       {listeners === 1 ? "ouvinte" : "ouvintes"}
     </span>
+  );
+}
+
+/** Quem está ouvindo: até LISTENER_NAMES_MAX apelidos e "+N" para o resto. */
+function ListenerNames() {
+  const names = useRadio((s) => s.listenerNames);
+  const total = useRadio((s) => s.listeners);
+  const me = useRadio((s) => s.me);
+  if (names.length === 0) return null;
+
+  // A própria pessoa aparece primeiro.
+  const isMe = (sessionId: string) => sessionId === me?.sessionId;
+  const ordered = [...names.filter((l) => isMe(l.sessionId)), ...names.filter((l) => !isMe(l.sessionId))];
+  const hidden = Math.max(0, total - names.length);
+
+  return (
+    <section className="listeners" aria-label="Ouvindo agora">
+      <span className="muted">Ouvindo agora:</span>
+      <ul>
+        {ordered.map((l) => (
+          <li key={l.sessionId} className="listener-chip" style={{ color: colorFor(l.sessionId) }} title={l.nickname}>
+            {l.nickname}
+            {isMe(l.sessionId) && <span className="muted"> (você)</span>}
+          </li>
+        ))}
+        {hidden > 0 && (
+          <li className="listener-chip listener-more">
+            +{hidden} {hidden === 1 ? "outro" : "outros"}
+          </li>
+        )}
+      </ul>
+    </section>
   );
 }
 
@@ -64,7 +99,10 @@ function QueueList() {
   const queue = useRadio((s) => s.queue);
   const me = useRadio((s) => s.me);
   const removeItem = useRadio((s) => s.removeItem);
+  const clearMine = useRadio((s) => s.clearMine);
   const [error, setError] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const mine = queue.filter((item) => item.addedBy.sessionId === me?.sessionId).length;
 
   async function onRemove(id: string) {
     setError(null);
@@ -75,9 +113,29 @@ function QueueList() {
     }
   }
 
+  async function onClearMine() {
+    if (mine > 1 && !window.confirm(`Remover as suas ${mine} músicas da fila?`)) return;
+    setError(null);
+    setClearing(true);
+    try {
+      await clearMine();
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setClearing(false);
+    }
+  }
+
   return (
     <section className="card">
-      <h2>A seguir ({queue.length})</h2>
+      <div className="queue-header">
+        <h2>A seguir ({queue.length})</h2>
+        {mine > 0 && (
+          <button type="button" disabled={clearing} onClick={() => void onClearMine()}>
+            {clearing ? "Limpando…" : "Limpar minha lista"}
+          </button>
+        )}
+      </div>
       {queue.length === 0 && <p className="muted">Nada na fila.</p>}
       <ol className="queue">
         {queue.map((item) => (
@@ -109,44 +167,83 @@ function QueueList() {
   );
 }
 
+/** Apelido no cabeçalho: mostra o nome e vira um campo ao clicar. */
 function NicknameEditor() {
   const me = useRadio((s) => s.me);
   const rename = useRadio((s) => s.rename);
   const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!me) return null;
-  const value = draft ?? me.nickname;
+  const color = colorFor(me.sessionId);
+
+  function cancel() {
+    setDraft(null);
+    setError(null);
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (draft === null) return;
+    if (draft === null || saving) return;
+    if (draft.trim() === me!.nickname) {
+      cancel();
+      return;
+    }
     if (!NicknameSchema.safeParse(draft).success) {
       setError(errorMessage("INVALID_NICKNAME"));
       return;
     }
     setError(null);
+    setSaving(true);
     try {
       await rename(draft);
       setDraft(null);
     } catch (err) {
       setError(describeError(err));
+    } finally {
+      setSaving(false);
     }
   }
 
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Escape") cancel();
+  }
+
+  if (draft === null) {
+    return (
+      <button
+        type="button"
+        className="nickname-chip"
+        title="Trocar apelido"
+        aria-label={`Seu apelido: ${me.nickname}. Clique para trocar`}
+        onClick={() => setDraft(me.nickname)}
+      >
+        <span className="nickname-name" style={{ color }}>
+          {me.nickname}
+        </span>{" "}
+        <span aria-hidden="true">✎</span>
+      </button>
+    );
+  }
+
   return (
-    <section className="card">
+    <div className="nickname-edit">
       <form className="row" onSubmit={onSubmit}>
-        <span className="muted">Seu apelido</span>
         <input
-          value={value}
+          value={draft}
           maxLength={NICKNAME_MAX}
           aria-label="Apelido"
-          style={{ color: colorFor(me.sessionId) }}
+          autoFocus
+          style={{ color }}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
         />
-        <button type="submit" disabled={draft === null || draft.trim() === me.nickname}>
-          Salvar
+        <button type="submit" className="primary" disabled={saving || !draft.trim()}>
+          {saving ? "…" : "Salvar"}
+        </button>
+        <button type="button" className="icon" aria-label="Cancelar" onClick={cancel}>
+          ✕
         </button>
       </form>
       {error && (
@@ -154,6 +251,6 @@ function NicknameEditor() {
           {error}
         </p>
       )}
-    </section>
+    </div>
   );
 }

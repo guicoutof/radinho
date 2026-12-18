@@ -1,6 +1,12 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { CreateSessionResponseSchema, ErrorResponseSchema, QueueItemSchema } from "@radinho/shared";
+import {
+  ClearMineResponseSchema,
+  CreateSessionResponseSchema,
+  EnqueuePlaylistResponseSchema,
+  ErrorResponseSchema,
+  QueueItemSchema,
+} from "@radinho/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAIN_ROOM } from "../src/room/stub.ts";
 import { resetRoom, videoId } from "./helpers.ts";
@@ -202,5 +208,140 @@ describe("DELETE /api/queue/:id", () => {
 
   it("responde 401 sem token", async () => {
     await expectError(await call("/api/queue/qualquer", { method: "DELETE" }), 401, "UNAUTHORIZED");
+  });
+});
+
+// ---------- playlist ----------
+
+const PL = "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG";
+
+/** YouTube falso com playlistItems.list e videos.list. */
+function youtubePlaylist(
+  playlistIds: string[],
+  videos: FakeVideo[],
+  opts: { nextPageToken?: string; playlistStatus?: number; reason?: string } = {},
+) {
+  const realFetch = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname !== "www.googleapis.com") return realFetch(input, init);
+    youtubeCalls.push(url);
+    if (url.pathname.endsWith("/playlistItems")) {
+      if (opts.playlistStatus) {
+        return Response.json({ error: { errors: [{ reason: opts.reason ?? "playlistNotFound" }] } }, {
+          status: opts.playlistStatus,
+        });
+      }
+      return Response.json({
+        items: playlistIds.map((videoId) => ({ contentDetails: { videoId } })),
+        nextPageToken: opts.nextPageToken,
+      });
+    }
+    const ids = (url.searchParams.get("id") ?? "").split(",");
+    return Response.json({ items: videos.filter((v) => ids.includes(v.id)).map(ytItem) });
+  });
+}
+
+function enqueuePlaylist(token: string | null, body: unknown) {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return call("/api/queue/playlist", { method: "POST", headers, body: JSON.stringify(body) });
+}
+
+describe("POST /api/queue/playlist", () => {
+  it("adiciona as faixas na ordem da playlist e pula as inválidas", async () => {
+    const ids = [1, 2, 3, 4, 5].map(videoId);
+    youtubePlaylist(ids, [
+      { id: ids[0]! },
+      { id: ids[1]!, duration: "PT11M" }, // longa demais
+      { id: ids[2]! },
+      // ids[3] apagado: não volta do videos.list
+      { id: ids[4]!, embeddable: false },
+    ]);
+    const res = await enqueuePlaylist(await newToken(), { url: `https://www.youtube.com/playlist?list=${PL}` });
+    expect(res.status).toBe(201);
+    expect(EnqueuePlaylistResponseSchema.parse(await res.json())).toEqual({
+      added: 2,
+      skipped: 3,
+      limitReached: false,
+      truncated: false,
+    });
+
+    const snap = await mainRoom().getSnapshot();
+    expect(snap.nowPlaying?.videoId).toBe(ids[0]);
+    expect(snap.queue.map((q) => q.videoId)).toEqual([ids[2]]);
+
+    // Uma página do playlistItems.list e uma chamada do videos.list.
+    expect(youtubeCalls.map((u) => u.pathname)).toEqual(["/youtube/v3/playlistItems", "/youtube/v3/videos"]);
+    expect(youtubeCalls[0]!.searchParams.get("playlistId")).toBe(PL);
+    expect(youtubeCalls[0]!.searchParams.get("maxResults")).toBe("50");
+  });
+
+  it("aceita link de vídeo com &list= e avisa quando a playlist tem mais faixas", async () => {
+    youtubePlaylist([videoId(1)], [{ id: videoId(1) }], { nextPageToken: "abc" });
+    const res = await enqueuePlaylist(await newToken(), {
+      url: `https://www.youtube.com/watch?v=${videoId(9)}&list=${PL}&index=2`,
+    });
+    expect(EnqueuePlaylistResponseSchema.parse(await res.json())).toMatchObject({ added: 1, truncated: true });
+  });
+
+  it("aceita mix do YouTube (list=RD…)", async () => {
+    const ids = [1, 2, 3].map(videoId);
+    youtubePlaylist(ids, ids.map((id) => ({ id })), { nextPageToken: "abc" });
+    const res = await enqueuePlaylist(await newToken(), {
+      url: `https://www.youtube.com/watch?v=${ids[0]}&list=RD${ids[0]}&start_radio=1&rv=${ids[0]}`,
+    });
+    expect(EnqueuePlaylistResponseSchema.parse(await res.json())).toEqual({
+      added: 3,
+      skipped: 0,
+      limitReached: false,
+      truncated: true,
+    });
+    expect(youtubeCalls[0]!.searchParams.get("playlistId")).toBe(`RD${ids[0]}`);
+    expect((await mainRoom().getSnapshot()).queue.map((q) => q.videoId)).toEqual([ids[1], ids[2]]);
+  });
+
+  it("recusa link sem playlist sem chamar o YouTube", async () => {
+    youtubePlaylist([], []);
+    const token = await newToken();
+    await expectError(await enqueuePlaylist(token, { url: `https://youtu.be/${videoId(1)}` }), 400, "INVALID_URL");
+    await expectError(await enqueuePlaylist(token, {}), 400, "BAD_REQUEST");
+    expect(youtubeCalls).toHaveLength(0);
+  });
+
+  it.each([
+    [404, "playlistNotFound"],
+    [403, "playlistItemsNotAccessible"],
+  ])("responde 404 para playlist inexistente ou privada (%i %s)", async (status, reason) => {
+    youtubePlaylist([], [], { playlistStatus: status, reason });
+    await expectError(
+      await enqueuePlaylist(await newToken(), { url: `https://www.youtube.com/playlist?list=${PL}` }),
+      404,
+      "PLAYLIST_NOT_FOUND",
+    );
+  });
+
+  it("responde 401 sem token", async () => {
+    await expectError(await enqueuePlaylist(null, { url: `https://www.youtube.com/playlist?list=${PL}` }), 401, "UNAUTHORIZED");
+  });
+});
+
+describe("DELETE /api/queue/mine", () => {
+  it("remove os pendentes da pessoa e responde quantos eram", async () => {
+    const ids = [1, 2, 3].map(videoId);
+    youtubePlaylist(ids, ids.map((id) => ({ id })));
+    const token = await newToken();
+    await enqueuePlaylist(token, { url: `https://www.youtube.com/playlist?list=${PL}` });
+
+    const res = await call("/api/queue/mine", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(200);
+    expect(ClearMineResponseSchema.parse(await res.json())).toEqual({ removed: 2 });
+    const snap = await mainRoom().getSnapshot();
+    expect(snap.nowPlaying?.videoId).toBe(ids[0]);
+    expect(snap.queue).toEqual([]);
+  });
+
+  it("responde 401 sem token", async () => {
+    await expectError(await call("/api/queue/mine", { method: "DELETE" }), 401, "UNAUTHORIZED");
   });
 });

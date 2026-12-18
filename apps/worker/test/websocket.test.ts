@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { CreateSessionResponseSchema, ServerMessageSchema, type ServerMessage } from "@radinho/shared";
+import { CreateSessionResponseSchema, LISTENER_NAMES_MAX, ServerMessageSchema, type ServerMessage } from "@radinho/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { signToken } from "../src/auth/token.ts";
 import type { Room } from "../src/room/room.ts";
@@ -138,6 +138,36 @@ describe("conexão", () => {
 
     b.ws.close(1000, "tchau");
     expect((await a.next("presence.count")).data.listeners).toBe(1);
+  });
+
+  it("manda os apelidos dos ouvintes na ordem em que entraram", async () => {
+    const sa = await newSession();
+    const sb = await newSession();
+    const a = await connect(sa.token);
+    expect((await a.next("state.snapshot")).data.listenerNames).toEqual([
+      { sessionId: sa.sessionId, nickname: sa.nickname },
+    ]);
+    await a.next("presence.count");
+
+    const b = await connect(sb.token);
+    const snapB = await b.next("state.snapshot");
+    const expected = [
+      { sessionId: sa.sessionId, nickname: sa.nickname },
+      { sessionId: sb.sessionId, nickname: sb.nickname },
+    ];
+    expect(snapB.data.listenerNames).toEqual(expected);
+    expect((await a.next("presence.count")).data.listenerNames).toEqual(expected);
+
+    b.ws.close(1000, "tchau");
+    expect((await a.next("presence.count")).data.listenerNames).toEqual([expected[0]]);
+  });
+
+  it(`manda no máximo ${LISTENER_NAMES_MAX} apelidos, com o total certo`, async () => {
+    const total = LISTENER_NAMES_MAX + 2;
+    for (let i = 0; i < total; i++) await (await connect((await newSession()).token)).next("state.snapshot");
+    const snap = await mainRoom().getSnapshot();
+    expect(snap.listeners).toBe(total);
+    expect(snap.listenerNames).toHaveLength(LISTENER_NAMES_MAX);
   });
 
   it("duas abas da mesma pessoa contam como um ouvinte", async () => {

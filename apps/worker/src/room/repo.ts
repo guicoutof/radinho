@@ -1,6 +1,7 @@
 // Consultas SQL do Room. Sempre com parâmetros, nunca com concatenação.
 
 import type { NowPlaying, QueueItem, VideoMeta } from "@radinho/shared";
+import { roundRobin } from "./round-robin.ts";
 
 export type ItemStatus = "pending" | "playing" | "played" | "skipped" | "removed";
 
@@ -56,6 +57,20 @@ export class RoomRepo {
       nickname,
       now,
     );
+  }
+
+  /** Apelidos das sessões pedidas, na mesma ordem. Sessões sem registro ficam de fora. */
+  getNicknames(ids: readonly string[]): { sessionId: string; nickname: string }[] {
+    if (ids.length === 0) return [];
+    const placeholders = ids.map(() => "?").join(",");
+    const rows = this.sql
+      .exec<{ id: string; nickname: string }>(`SELECT id, nickname FROM sessions WHERE id IN (${placeholders})`, ...ids)
+      .toArray();
+    const byId = new Map(rows.map((r) => [r.id, r.nickname]));
+    return ids.flatMap((id) => {
+      const nickname = byId.get(id);
+      return nickname === undefined ? [] : [{ sessionId: id, nickname }];
+    });
   }
 
   getNickname(id: string): string | null {
@@ -124,14 +139,6 @@ export class RoomRepo {
     );
   }
 
-  /** O vídeo começou a tocar depois de `since`. */
-  startedSince(videoId: string, since: number): boolean {
-    return (
-      this.sql.exec("SELECT 1 FROM queue_items WHERE video_id = ? AND started_at > ? LIMIT 1", videoId, since).toArray()
-        .length > 0
-    );
-  }
-
   countPendingBy(sessionId: string): number {
     return this.sql
       .exec<{ n: number }>("SELECT COUNT(*) AS n FROM queue_items WHERE session_id = ? AND status = 'pending'", sessionId)
@@ -162,14 +169,10 @@ export class RoomRepo {
     return row ? { sessionId: row.session_id, status: row.status } : null;
   }
 
+  /** A próxima música pelo rodízio entre pessoas. */
   firstPending(): { id: string; durationMs: number } | null {
-    const row = this.sql
-      .exec<{ id: string; duration_ms: number }>(
-        `SELECT q.id, v.duration_ms FROM queue_items q JOIN videos v ON v.id = q.video_id
-         WHERE q.status = 'pending' ORDER BY q.id LIMIT 1`,
-      )
-      .toArray()[0];
-    return row ? { id: row.id, durationMs: row.duration_ms } : null;
+    const next = this.listPending()[0];
+    return next ? { id: next.id, durationMs: next.durationMs } : null;
   }
 
   markPlaying(id: string, startedAt: number): void {
@@ -224,11 +227,39 @@ export class RoomRepo {
     return { ...toQueueItem(row), startedAt: row.started_at };
   }
 
+  /** Os pendentes na ordem em que vão tocar (rodízio entre pessoas, seção 7.4). */
   listPending(): QueueItem[] {
-    return this.sql
+    const pending = this.sql
       .exec<QueueRow>(`${QUEUE_SELECT} WHERE q.status = 'pending' ORDER BY q.id`)
       .toArray()
-      .map(toQueueItem);
+      .map(toQueueItem)
+      .map((item) => ({ ...item, sessionId: item.addedBy.sessionId }));
+    return roundRobin(pending, this.lastStartedBySession()).map(({ sessionId: _, ...item }) => item);
+  }
+
+  /** Quando cada sessão teve uma música iniciada pela última vez. */
+  private lastStartedBySession(): Map<string, number> {
+    const rows = this.sql
+      .exec<{ session_id: string; last: number }>(
+        `SELECT session_id, MAX(started_at) AS last FROM queue_items
+         WHERE started_at IS NOT NULL GROUP BY session_id`,
+      )
+      .toArray();
+    return new Map(rows.map((r) => [r.session_id, r.last]));
+  }
+
+  /** Marca como removidos todos os pendentes da sessão. Retorna quantos eram. */
+  removePendingBy(sessionId: string, endedAt: number): number {
+    // `rowsWritten` também conta escritas nos índices, então a contagem vem antes.
+    const count = this.countPendingBy(sessionId);
+    if (count > 0) {
+      this.sql.exec(
+        "UPDATE queue_items SET status = 'removed', ended_at = ? WHERE session_id = ? AND status = 'pending'",
+        endedAt,
+        sessionId,
+      );
+    }
+    return count;
   }
 
   countVotesFrom(queueItemId: string, sessionIds: readonly string[]): number {

@@ -6,8 +6,11 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const MAX_TRACK_DURATION_S = 600;
-export const MAX_PENDING_PER_SESSION = 3;
-export const REPEAT_WINDOW_MS = 30 * MINUTE;
+export const MAX_PENDING_PER_SESSION = 50;
+/** Faixas lidas de uma playlist: uma página do playlistItems.list. */
+export const PLAYLIST_MAX_TRACKS = 50;
+/** Apelidos de ouvintes enviados aos clientes. Acima disso, só o total. */
+export const LISTENER_NAMES_MAX = 20;
 export const START_DELAY_FROM_IDLE_MS = 2000;
 export const START_DELAY_NEXT_MS = 1000;
 export const SKIP_RATIO = 0.5;

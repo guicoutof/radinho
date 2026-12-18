@@ -10,8 +10,8 @@ import { DurableObject } from "cloudflare:workers";
 import {
   ENQUEUE_PER_SESSION_PER_MIN,
   HISTORY_RETENTION_MS,
+  LISTENER_NAMES_MAX,
   MAX_PENDING_PER_SESSION,
-  REPEAT_WINDOW_MS,
   SEARCH_CACHE_TTL_MS,
   SKIP_RATIO,
   START_DELAY_FROM_IDLE_MS,
@@ -20,6 +20,7 @@ import {
   WS_CLOSE_UNAUTHORIZED,
   ClientMessageSchema,
   type ErrorCode,
+  type Listener,
   type NowPlaying,
   type QueueItem,
   type RoomSnapshot,
@@ -91,32 +92,110 @@ export class Room extends DurableObject<Env> {
     if (!hitRateLimit(this.ctx.storage.sql, `enqueue:${sessionId}`, ENQUEUE_WINDOW_MS, ENQUEUE_PER_SESSION_PER_MIN, now)) {
       return fail("RATE_LIMITED");
     }
-    const code = this.checkQueueRules(sessionId, videoId, now);
+    const code = this.checkQueueRules(sessionId, videoId);
     return code ? fail(code) : ok(undefined);
   }
 
   /** Seção 7.4. O Worker já validou o vídeo (seção 5.5) e chamou `precheckEnqueue`. */
   async enqueue(sessionId: string, video: VideoMeta): Promise<RoomResult<QueueItem>> {
-    const now = Date.now();
     const nickname = this.repo.getNickname(sessionId);
     if (nickname === null) return fail("UNAUTHORIZED");
 
     // As regras rodam de novo: o estado pode ter mudado durante a chamada ao YouTube.
-    const code = this.checkQueueRules(sessionId, video.id, now);
+    const code = this.checkQueueRules(sessionId, video.id);
     if (code) return fail(code);
 
-    const id = this.ulid.next(now);
-    const { item, rev, queue } = this.ctx.storage.transactionSync(() => {
-      this.repo.upsertVideo(video, now);
-      this.repo.insertItem({ id, videoId: video.id, sessionId, nickname, enqueuedAt: now });
-      return { item: this.repo.getItem(id)!, rev: this.repo.bumpRev(), queue: this.repo.listPending() };
+    const { ids } = await this.insertMany(sessionId, nickname, [video]);
+    return ok(this.repo.getItem(ids[0]!)!);
+  }
+
+  /**
+   * Chamado pelo Worker antes de ler a playlist no YouTube. Conta como uma
+   * tentativa no rate limit e recusa quem já está no limite de pendentes.
+   */
+  precheckPlaylist(sessionId: string): RoomResult {
+    const now = Date.now();
+    if (this.repo.getNickname(sessionId) === null) return fail("UNAUTHORIZED");
+    if (!hitRateLimit(this.ctx.storage.sql, `enqueue:${sessionId}`, ENQUEUE_WINDOW_MS, ENQUEUE_PER_SESSION_PER_MIN, now)) {
+      return fail("RATE_LIMITED");
+    }
+    if (this.repo.countPendingBy(sessionId) >= MAX_PENDING_PER_SESSION) return fail("QUEUE_LIMIT_REACHED");
+    return ok(undefined);
+  }
+
+  /**
+   * Adiciona as faixas de uma playlist, na ordem dela. O Worker já filtrou os
+   * vídeos pelas regras da seção 5.5. As faixas que já estão na fila são
+   * puladas.
+   */
+  async enqueuePlaylist(
+    sessionId: string,
+    videos: readonly VideoMeta[],
+  ): Promise<RoomResult<{ added: number; limitReached: boolean }>> {
+    const nickname = this.repo.getNickname(sessionId);
+    if (nickname === null) return fail("UNAUTHORIZED");
+
+    const accepted: VideoMeta[] = [];
+    const seen = new Set<string>();
+    let pending = this.repo.countPendingBy(sessionId);
+    let limitReached = false;
+    for (const video of videos) {
+      if (pending >= MAX_PENDING_PER_SESSION) {
+        limitReached = true;
+        break;
+      }
+      if (seen.has(video.id)) continue;
+      seen.add(video.id);
+      if (this.checkQueueRules(sessionId, video.id)) continue;
+      accepted.push(video);
+      pending++;
+    }
+
+    if (accepted.length > 0) await this.insertMany(sessionId, nickname, accepted);
+    logEvent("queue.playlist_enqueued", {
+      sessionId: shortSid(sessionId),
+      added: accepted.length,
+      offered: videos.length,
+    });
+    return ok({ added: accepted.length, limitReached });
+  }
+
+  /** Insere os vídeos numa transação, avisa os ouvintes e começa a tocar se a rádio estava em silêncio. */
+  private async insertMany(
+    sessionId: string,
+    nickname: string,
+    videos: readonly VideoMeta[],
+  ): Promise<{ ids: string[] }> {
+    const now = Date.now();
+    const { ids, rev, queue } = this.ctx.storage.transactionSync(() => {
+      const ids = videos.map((video) => {
+        const id = this.ulid.next(now);
+        this.repo.upsertVideo(video, now);
+        this.repo.insertItem({ id, videoId: video.id, sessionId, nickname, enqueuedAt: now });
+        return id;
+      });
+      return { ids, rev: this.repo.bumpRev(), queue: this.repo.listPending() };
     });
 
-    logEvent("queue.enqueued", { sessionId: shortSid(sessionId), videoId: video.id });
+    for (const video of videos) logEvent("queue.enqueued", { sessionId: shortSid(sessionId), videoId: video.id });
     this.broadcast({ type: "queue.updated", data: { rev, queue } });
 
     if (this.repo.getCurrentId() === null) await this.startNext(START_DELAY_FROM_IDLE_MS, "started");
-    return ok(item);
+    return { ids };
+  }
+
+  /** Remove todos os itens pendentes da sessão ("Limpar minha lista"). */
+  clearMine(sessionId: string): RoomResult<{ removed: number }> {
+    const result = this.ctx.storage.transactionSync(() => {
+      const removed = this.repo.removePendingBy(sessionId, Date.now());
+      if (removed === 0) return { removed, update: null };
+      return { removed, update: { rev: this.repo.bumpRev(), queue: this.repo.listPending() } };
+    });
+    if (result.update) {
+      logEvent("queue.cleared", { sessionId: shortSid(sessionId), removed: result.removed });
+      this.broadcast({ type: "queue.updated", data: result.update });
+    }
+    return ok({ removed: result.removed });
   }
 
   /** Remove um item próprio que ainda não começou a tocar. */
@@ -134,9 +213,8 @@ export class Room extends DurableObject<Env> {
     return ok(undefined);
   }
 
-  private checkQueueRules(sessionId: string, videoId: string, now: number): ErrorCode | null {
+  private checkQueueRules(sessionId: string, videoId: string): ErrorCode | null {
     if (this.repo.isVideoActive(videoId)) return "DUPLICATE_IN_QUEUE";
-    if (this.repo.startedSince(videoId, now - REPEAT_WINDOW_MS)) return "RECENTLY_PLAYED";
     if (this.repo.countPendingBy(sessionId) >= MAX_PENDING_PER_SESSION) return "QUEUE_LIMIT_REACHED";
     return null;
   }
@@ -333,6 +411,7 @@ export class Room extends DurableObject<Env> {
           }
         : null,
       listeners: listenerIds.length,
+      listenerNames: this.listenerNames(listenerIds),
     };
   }
 
@@ -424,7 +503,16 @@ export class Room extends DurableObject<Env> {
   }
 
   private broadcastPresence(closing?: WebSocket): void {
-    this.broadcast({ type: "presence.count", data: { listeners: this.listenerSessionIds(closing).length } }, closing);
+    const ids = this.listenerSessionIds(closing);
+    this.broadcast(
+      { type: "presence.count", data: { listeners: ids.length, listenerNames: this.listenerNames(ids) } },
+      closing,
+    );
+  }
+
+  /** Apelidos dos primeiros ouvintes, até LISTENER_NAMES_MAX. */
+  private listenerNames(ids: readonly string[]): Listener[] {
+    return this.repo.getNicknames(ids.slice(0, LISTENER_NAMES_MAX));
   }
 
   private send(ws: WebSocket, message: ServerMessage): void {

@@ -78,8 +78,9 @@ Ficam em `packages/shared/src/constants.ts`.
 | Nome | Valor | Uso |
 |---|---|---|
 | `MAX_TRACK_DURATION_S` | 600 | Rejeita vídeos com mais de 10 minutos. |
-| `MAX_PENDING_PER_SESSION` | 3 | Itens pendentes por pessoa. |
-| `REPEAT_WINDOW_MS` | 30 min | Bloqueia a repetição de um vídeo nesse intervalo. |
+| `MAX_PENDING_PER_SESSION` | 50 | Itens pendentes por pessoa. O rodízio (seção 7.4) impede que uma pessoa ocupe a rádio. |
+| `LISTENER_NAMES_MAX` | 20 | Apelidos de ouvintes enviados aos clientes. Acima disso, só o total. |
+| `PLAYLIST_MAX_TRACKS` | 50 | Faixas lidas de uma playlist (uma página do `playlistItems.list`). |
 | `START_DELAY_FROM_IDLE_MS` | 2000 | Folga ao sair do silêncio. |
 | `START_DELAY_NEXT_MS` | 1000 | Folga entre faixas. |
 | `SKIP_RATIO` | 0.5 | Fração de ouvintes necessária para pular. |
@@ -175,6 +176,16 @@ payload = { "v": 1, "sid": "<uuid>", "iat": <epoch s> }
 O ID precisa casar com `^[A-Za-z0-9_-]{11}$`. Qualquer outra coisa é
 `INVALID_URL`.
 
+**Extração do ID da playlist** (`extractPlaylistId`). Vale o parâmetro `list`
+de `youtube.com/playlist?list=`, `youtube.com/watch?v=…&list=` e
+`youtu.be/ID?list=`. O ID precisa casar com `^[A-Za-z0-9_-]{12,64}$`, o que
+deixa de fora as listas privadas `LL` e `WL`. Mixes (`list=RD…`) também valem:
+o `playlistItems.list` devolve as faixas deles (testado com um mix gerado a
+partir de um vídeo, que trouxe 50 faixas).
+
+O cliente trata qualquer outro link do YouTube (canal, perfil...) como
+erro, sem chamar a busca, para não gastar cota procurando uma URL.
+
 **`getVideos(ids[])`** chama `videos.list?part=snippet,contentDetails,status&id=...`
 (até 50 IDs, 1 unidade de cota) e normaliza cada vídeo para:
 
@@ -194,6 +205,12 @@ type VideoMeta = {
 `blockedInBR` é verdadeiro quando `regionRestriction.blocked` contém `BR`, ou
 quando `regionRestriction.allowed` existe e não contém `BR`.
 
+**`getPlaylistVideoIds(playlistId)`** chama
+`playlistItems.list?part=contentDetails&maxResults=50&playlistId=...` (1 unidade
+de cota) e devolve os `videoId` na ordem da playlist, sem repetidos, e
+`truncated = true` se houver `nextPageToken`. Só a primeira página é lida.
+Resposta 404, ou 403 com `playlistItemsNotAccessible`, vira `PLAYLIST_NOT_FOUND`.
+
 **`search(q)`** chama `search.list?part=snippet&type=video&videoEmbeddable=true&maxResults=10&regionCode=BR&q=...`.
 Em seguida chama `getVideos` com os IDs retornados, porque a busca não traz a
 duração, e descarta os vídeos que não passariam na validação.
@@ -211,7 +228,7 @@ Aplicadas na ordem, parando no primeiro erro:
 | `durationMs <= MAX_TRACK_DURATION_S * 1000` | `TOO_LONG` |
 
 O Worker faz essas checagens. As regras que dependem do estado da sala
-(duplicado, repetição, limite por pessoa) ficam no Room.
+(duplicado, limite por pessoa) ficam no Room.
 
 ### 5.6 Turnstile
 
@@ -229,7 +246,7 @@ com cerca de 100 palavras cada, `NN` entre 10 e 99, e sorteio com
 Todas as respostas são JSON. Em caso de erro, o formato é:
 
 ```json
-{ "error": { "code": "QUEUE_LIMIT_REACHED", "message": "Você já tem 3 músicas na fila." } }
+{ "error": { "code": "QUEUE_LIMIT_REACHED", "message": "Você já tem 50 músicas na fila." } }
 ```
 
 O cliente decide o texto mostrado ao usuário pelo `code`. O `message` existe para
@@ -242,6 +259,8 @@ logs e depuração.
 | `GET /api/state` | não | | `200 RoomSnapshot` | |
 | `GET /api/search?q=` | sim | | `200 { results: VideoSummary[], remainingToday }` | 400, 401, 429 `RATE_LIMITED`, 503 `SEARCH_QUOTA_EXHAUSTED` |
 | `POST /api/queue` | sim | `{ url }` ou `{ videoId }` | `201 QueueItem` | 400 `INVALID_URL`, 404 `VIDEO_NOT_FOUND`, 422 (regras da 5.5 e da 7.4), 429 |
+| `POST /api/queue/playlist` | sim | `{ url }` | `201 { added, skipped, limitReached, truncated }` | 400 `INVALID_URL`, 404 `PLAYLIST_NOT_FOUND`, 422 `QUEUE_LIMIT_REACHED`, 429 |
+| `DELETE /api/queue/mine` | sim | | `200 { removed }` | 401 |
 | `DELETE /api/queue/:id` | sim | | `204` | 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `NOT_PENDING` |
 | `POST /api/skip-votes` | sim | `{ queueItemId }` | `200 { skipped, votes, required }` | 401, 409 `NOT_CURRENT_TRACK`, 409 `ALREADY_VOTED`, 403 `NOT_LISTENING` |
 
@@ -282,6 +301,7 @@ type RoomSnapshot = {
   queue: QueueItem[];        // só os pendentes, em ordem
   skip: { votes: number; required: number } | null;
   listeners: number;
+  listenerNames: { sessionId: string; nickname: string }[]; // até 20, na ordem de entrada
 };
 ```
 
@@ -397,7 +417,7 @@ stateDiagram-v2
 **`startNext(delayMs)`**, executado numa transação
 (`ctx.storage.transactionSync`):
 
-1. Busca o primeiro item `pending` (`ORDER BY id`).
+1. Busca o primeiro item `pending` na ordem do rodízio (seção 7.4).
 2. Se não houver item, grava `current_item_id = NULL`, apaga o alarm, incrementa
    `rev` e faz broadcast de `now_playing.changed { nowPlaying: null }`.
 3. Se houver, marca o item como `playing`, grava `started_at = Date.now() + delayMs`,
@@ -440,11 +460,10 @@ Worker: extrai o videoId
    tentativas por minuto, senão `RATE_LIMITED`. As tentativas recusadas por
    link inválido não chegam ao Room e não contam.
 3. Se o vídeo está `pending` ou `playing`, `DUPLICATE_IN_QUEUE`.
-4. Se o vídeo tem `started_at > now - REPEAT_WINDOW_MS`, `RECENTLY_PLAYED`.
-5. Se a sessão tem 3 itens `pending`, `QUEUE_LIMIT_REACHED`. O item que está
+4. Se a sessão tem 50 itens `pending`, `QUEUE_LIMIT_REACHED`. O item que está
    tocando não conta.
 
-O `enqueue` repete as regras 1, 3, 4 e 5, porque a sala pode ter mudado
+O `enqueue` repete as regras 1, 3 e 4, porque a sala pode ter mudado
 durante a chamada ao YouTube. Depois, numa transação:
 
 1. Faz upsert do vídeo na tabela `videos`.
@@ -461,6 +480,43 @@ eventos com `rev` já visto, não perde o segundo.
 vivo é recusado com `LIVE_NOT_ALLOWED`, porque sem duração não há como agendar
 o fim da faixa.
 
+**Playlist** (`POST /api/queue/playlist`):
+
+```text
+Worker: extrai o ID da playlist
+  → Room.precheckPlaylist(sid)            sessão + rate limit + limite de pendentes
+  → YouTube playlistItems.list            1 unidade, até 50 faixas
+  → YouTube videos.list                   1 unidade
+  → regras da seção 5.5 (as inválidas são puladas)
+  → Room.enqueuePlaylist(sid, videos)     regras 3 e 4 por faixa + inserção
+```
+
+O `enqueuePlaylist` percorre as faixas na ordem da playlist, pula as que a
+regra 3 recusa e para quando a sessão chega ao limite (`limitReached`).
+As aceitas entram numa só transação, com um só `queue.updated`. A resposta
+traz `skipped = faixas lidas − adicionadas`, e o cliente mostra um resumo como
+"32 músicas adicionadas, 5 puladas".
+
+**Ordem da fila: rodízio entre pessoas** (`room/round-robin.ts`). A próxima
+música é a mais antiga da pessoa que está há mais tempo sem tocar nada:
+
+- "Pessoa" é o `sessionId`. "Tocar" é ter um item com `started_at`, o que
+  inclui o que está tocando agora e as músicas puladas.
+- Quem nunca tocou (ou só tem histórico já apagado) vem primeiro. Empates ficam
+  com quem tem o pedido mais antigo.
+- `listPending` devolve a simulação dessa regra até o fim da fila, e o
+  `startNext` pega o primeiro dessa lista. A fila mostrada é a ordem real.
+- A ordem pode mudar quando alguém adiciona: as músicas de quem já tocou muito
+  descem.
+
+Exemplo: Ana cola uma playlist (A1…A5), Beto adiciona B1 e Carla adiciona C1.
+A fila fica A1, B1, C1, A2, A3, A4, A5.
+
+**Limpar minha lista** (`DELETE /api/queue/mine`): `clearMine(sid)` marca todos
+os itens `pending` da sessão como `removed` numa transação e faz um só
+`queue.updated`. Sem itens, responde `{ removed: 0 }` sem mudar o `rev`. O item
+que está tocando não é afetado.
+
 ### 7.5 Presença
 
 - No `fetch` de upgrade, o Worker já validou o token e repassa o `sessionId` no
@@ -469,6 +525,10 @@ o fim da faixa.
   conexões da sessão, e grava `{ sessionId }` com `ws.serializeAttachment`.
 - O número de ouvintes é a quantidade de `sessionId` distintos em
   `ctx.getWebSockets()`. Duas abas da mesma pessoa contam como um ouvinte.
+- O attachment também guarda `connectedAt`. Os ouvintes ficam na ordem da
+  conexão mais antiga de cada sessão, e os primeiros `LISTENER_NAMES_MAX` vão
+  com o apelido atual em `listenerNames` (snapshot e `presence.count`). O
+  cliente atualiza um nome da lista ao receber `user.nickname_changed`.
 - Ao abrir uma conexão, o Room envia `state.snapshot` só para ela. Se o número de
   ouvintes mudou, faz broadcast de `presence.count`.
 - Em `webSocketClose` e `webSocketError`, recalcula os ouvintes, faz broadcast de
@@ -542,7 +602,7 @@ validadas por Zod nas duas pontas.
 | `now_playing.changed` | `{ rev, nowPlaying: NowPlaying \| null, reason: "ended" \| "skipped" \| "started" }` | Troca de faixa. |
 | `queue.updated` | `{ rev, queue: QueueItem[] }` | Qualquer mudança na fila. |
 | `skip.votes_updated` | `{ rev, queueItemId, votes, required }` | Voto novo ou mudança de ouvintes. |
-| `presence.count` | `{ listeners }` | Alguém entrou ou saiu. |
+| `presence.count` | `{ listeners, listenerNames }` | Alguém entrou ou saiu. |
 | `user.nickname_changed` | `{ sessionId, nickname }` | Troca de apelido. |
 | `time.pong` | `{ t0, serverTime }` | Resposta ao ping. |
 
@@ -764,13 +824,13 @@ Definidos em `packages/shared/src/errors.ts`.
 | `INVALID_NICKNAME` | 400 | Use de 2 a 24 letras, números, espaço, `-` ou `_`. |
 | `INVALID_URL` | 400 | Esse link não parece ser do YouTube. |
 | `VIDEO_NOT_FOUND` | 404 | Vídeo não encontrado. |
+| `PLAYLIST_NOT_FOUND` | 404 | Playlist não encontrada. Ela precisa ser pública ou não listada. |
 | `NOT_EMBEDDABLE` | 422 | O dono desse vídeo não permite tocá-lo fora do YouTube. |
 | `LIVE_NOT_ALLOWED` | 422 | Transmissões ao vivo não podem entrar na fila. |
 | `REGION_BLOCKED` | 422 | Esse vídeo não está disponível no Brasil. |
 | `TOO_LONG` | 422 | Músicas de até 10 minutos. |
 | `DUPLICATE_IN_QUEUE` | 422 | Essa música já está na fila. |
-| `RECENTLY_PLAYED` | 422 | Essa música tocou há pouco. Tente mais tarde. |
-| `QUEUE_LIMIT_REACHED` | 422 | Você já tem 3 músicas na fila. |
+| `QUEUE_LIMIT_REACHED` | 422 | Você já tem 50 músicas na fila. |
 | `RATE_LIMITED` | 429 | Calma, tente de novo em instantes. |
 | `SEARCH_QUOTA_EXHAUSTED` | 503 | A busca de hoje acabou. Cole o link do YouTube. |
 | `NOT_PENDING` | 409 | Essa música já começou a tocar. |
@@ -865,7 +925,7 @@ Definidos em `packages/shared/src/errors.ts`.
 ### 17.1 Turnstile na criação de sessão
 
 **Por que fazer:** sem ele, um script pode criar muitas sessões anônimas e, com
-isso, passar do limite de 3 músicas por pessoa, votar várias vezes para pular e
+isso, ganhar mais vezes no rodízio da fila, votar várias vezes para pular e
 gastar a cota diária de busca.
 
 **Quando fazer:** antes de divulgar o link publicamente.

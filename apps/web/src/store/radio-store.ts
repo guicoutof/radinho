@@ -3,7 +3,7 @@
 // As ações que chamam a API não alteram o estado de forma otimista: a mudança
 // chega pelo evento do servidor.
 
-import type { ServerMessage } from "@radinho/shared";
+import type { EnqueuePlaylistResponse, ServerMessage } from "@radinho/shared";
 import { create } from "zustand";
 import * as api from "../api/http.ts";
 import type { SyncStatus } from "../player/sync-engine.ts";
@@ -34,7 +34,9 @@ export type RadioState = RoomView & {
   setMuted(muted: boolean): void;
 
   enqueue(url: string): Promise<void>;
+  enqueuePlaylist(url: string): Promise<EnqueuePlaylistResponse>;
   removeItem(itemId: string): Promise<void>;
+  clearMine(): Promise<number>;
   rename(nickname: string): Promise<void>;
   voteSkip(): Promise<void>;
 };
@@ -86,9 +88,11 @@ export const useRadio = create<RadioState>()((set, get) => ({
     await api.enqueue(url);
   },
 
+  enqueuePlaylist: (url) => api.enqueuePlaylist(url),
   async removeItem(itemId) {
     await api.removeItem(itemId);
   },
+  clearMine: () => api.clearMine(),
 
   async rename(nickname) {
     const saved = await api.renameMe(nickname);
@@ -120,7 +124,14 @@ export const useRadio = create<RadioState>()((set, get) => ({
 }));
 
 function pickView(s: RadioState): RoomView {
-  return { rev: s.rev, nowPlaying: s.nowPlaying, queue: s.queue, skip: s.skip, listeners: s.listeners };
+  return {
+    rev: s.rev,
+    nowPlaying: s.nowPlaying,
+    queue: s.queue,
+    skip: s.skip,
+    listeners: s.listeners,
+    listenerNames: s.listenerNames,
+  };
 }
 
 function loadVolume(): { volume: number; muted: boolean } {

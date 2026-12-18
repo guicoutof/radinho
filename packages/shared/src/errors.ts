@@ -1,17 +1,19 @@
 // Tabela de erros da seção 11 do LLD.
+import { MAX_PENDING_PER_SESSION } from "./constants.ts";
+
 
 export const ERRORS = {
   UNAUTHORIZED: { status: 401, message: "Sessão inválida." },
   INVALID_NICKNAME: { status: 400, message: "Use de 2 a 24 letras, números, espaço, - ou _." },
   INVALID_URL: { status: 400, message: "Esse link não parece ser do YouTube." },
   VIDEO_NOT_FOUND: { status: 404, message: "Vídeo não encontrado." },
+  PLAYLIST_NOT_FOUND: { status: 404, message: "Playlist não encontrada. Ela precisa ser pública ou não listada." },
   NOT_EMBEDDABLE: { status: 422, message: "O dono desse vídeo não permite tocá-lo fora do YouTube." },
   LIVE_NOT_ALLOWED: { status: 422, message: "Transmissões ao vivo não podem entrar na fila." },
   REGION_BLOCKED: { status: 422, message: "Esse vídeo não está disponível no Brasil." },
   TOO_LONG: { status: 422, message: "Músicas de até 10 minutos." },
   DUPLICATE_IN_QUEUE: { status: 422, message: "Essa música já está na fila." },
-  RECENTLY_PLAYED: { status: 422, message: "Essa música tocou há pouco. Tente mais tarde." },
-  QUEUE_LIMIT_REACHED: { status: 422, message: "Você já tem 3 músicas na fila." },
+  QUEUE_LIMIT_REACHED: { status: 422, message: `Você já tem ${MAX_PENDING_PER_SESSION} músicas na fila.` },
   RATE_LIMITED: { status: 429, message: "Calma, tente de novo em instantes." },
   SEARCH_QUOTA_EXHAUSTED: { status: 503, message: "A busca de hoje acabou. Cole o link do YouTube." },
   NOT_PENDING: { status: 409, message: "Essa música já começou a tocar." },

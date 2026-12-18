@@ -43,6 +43,9 @@ export const SkipStateSchema = z.object({
   required: z.number().int().positive(),
 });
 
+/** Um ouvinte conectado: sessão e apelido atual. */
+export const ListenerSchema = z.object({ sessionId: z.string(), nickname: z.string() });
+
 export const RoomSnapshotSchema = z.object({
   rev: z.number().int().nonnegative(),
   serverTime: EpochMs,
@@ -50,6 +53,8 @@ export const RoomSnapshotSchema = z.object({
   queue: z.array(QueueItemSchema),
   skip: SkipStateSchema.nullable(),
   listeners: z.number().int().nonnegative(),
+  /** Até LISTENER_NAMES_MAX ouvintes, na ordem em que entraram. */
+  listenerNames: z.array(ListenerSchema),
 });
 
 // ---------- REST: corpos de requisição ----------
@@ -62,6 +67,8 @@ export const EnqueueBodySchema = z.union([
   z.object({ url: z.string().min(1).max(2048) }),
   z.object({ videoId: VideoIdSchema }),
 ]);
+
+export const EnqueuePlaylistBodySchema = z.object({ url: z.string().min(1).max(2048) });
 
 export const SkipVoteBodySchema = z.object({
   queueItemId: z.string().min(1),
@@ -85,6 +92,19 @@ export const SearchResponseSchema = z.object({
   results: z.array(VideoSummarySchema),
   remainingToday: z.number().int().nonnegative(),
 });
+
+export const EnqueuePlaylistResponseSchema = z.object({
+  /** Faixas que entraram na fila. */
+  added: z.number().int().nonnegative(),
+  /** Faixas recusadas pelas regras (duração, duplicada, indisponível, limite...). */
+  skipped: z.number().int().nonnegative(),
+  /** Parte das faixas ficou de fora porque a pessoa chegou ao limite de pendentes. */
+  limitReached: z.boolean(),
+  /** A playlist tem mais faixas do que as lidas (PLAYLIST_MAX_TRACKS). */
+  truncated: z.boolean(),
+});
+
+export const ClearMineResponseSchema = z.object({ removed: z.number().int().nonnegative() });
 
 export const SkipVoteResponseSchema = z.object({
   skipped: z.boolean(),
@@ -121,7 +141,10 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
       required: z.number().int().positive(),
     }),
   ),
-  msg("presence.count", z.object({ listeners: z.number().int().nonnegative() })),
+  msg(
+    "presence.count",
+    z.object({ listeners: z.number().int().nonnegative(), listenerNames: z.array(ListenerSchema) }),
+  ),
   msg("user.nickname_changed", z.object({ sessionId: z.string(), nickname: z.string() })),
   msg("time.pong", z.object({ t0: z.number(), serverTime: EpochMs })),
 ]);

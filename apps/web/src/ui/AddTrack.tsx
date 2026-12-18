@@ -1,30 +1,60 @@
 // Campo único para adicionar música (seção 9.7 do LLD).
 //
 // - Link do YouTube (ou ID): adiciona direto, sem gastar cota de busca.
+// - Link de playlist (`/playlist?list=` ou `/watch?v=…&list=`): adiciona as
+//   faixas da playlist e mostra um resumo.
+// - Outro link do YouTube (canal, perfil...): mostra o erro sem buscar.
 // - Qualquer outro texto: busca e mostra os resultados numa lista suspensa,
 //   com miniatura, título, canal e duração (como na primeira versão).
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { extractVideoId, type VideoSummary } from "@radinho/shared";
+import {
+  errorMessage,
+  extractPlaylistId,
+  extractVideoId,
+  isYouTubeUrl,
+  type VideoSummary,
+} from "@radinho/shared";
 import * as api from "../api/http.ts";
 import { useRadio } from "../store/radio-store.ts";
-import { describeError, formatDuration } from "./format.ts";
+import { describeError, describePlaylistResult, formatDuration } from "./format.ts";
+
+type InputKind = "empty" | "playlist" | "video" | "bad-link" | "search";
+
+function kindOf(text: string): InputKind {
+  const value = text.trim();
+  if (!value) return "empty";
+  if (extractPlaylistId(value)) return "playlist";
+  if (extractVideoId(value)) return "video";
+  if (isYouTubeUrl(value)) return "bad-link";
+  return "search";
+}
+
+const BUTTON_LABEL: Record<InputKind, string> = {
+  empty: "Adicionar",
+  playlist: "Adicionar playlist",
+  video: "Adicionar",
+  "bad-link": "Adicionar",
+  search: "Buscar",
+};
 
 export function AddTrack() {
   const enqueue = useRadio((s) => s.enqueue);
+  const enqueuePlaylist = useRadio((s) => s.enqueuePlaylist);
   const nowPlaying = useRadio((s) => s.nowPlaying);
   const queue = useRadio((s) => s.queue);
 
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [results, setResults] = useState<VideoSummary[] | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
 
-  const isLink = extractVideoId(text) !== null;
+  const kind = kindOf(text);
   const open = results !== null;
 
   // Fecha a lista ao clicar fora.
@@ -47,10 +77,20 @@ export function AddTrack() {
     e.preventDefault();
     const value = text.trim();
     if (!value || busy) return;
-    setBusy(true);
     setError(null);
+    setNotice(null);
+    if (kind === "bad-link") {
+      setError(errorMessage("INVALID_URL"));
+      return;
+    }
+    setBusy(true);
     try {
-      if (extractVideoId(value)) {
+      if (kind === "playlist") {
+        const res = await enqueuePlaylist(value);
+        setNotice(describePlaylistResult(res));
+        setText("");
+        setResults(null);
+      } else if (kind === "video") {
         await enqueue(value);
         setText("");
         setResults(null);
@@ -72,6 +112,7 @@ export function AddTrack() {
     if (adding || statusOf(video.videoId)) return;
     setAdding(video.videoId);
     setError(null);
+    setNotice(null);
     try {
       await enqueue(video.videoId);
       setResults(null);
@@ -108,7 +149,7 @@ export function AddTrack() {
         <form className="row" onSubmit={onSubmit}>
           <input
             value={text}
-            placeholder="Cole um link do YouTube ou busque uma música"
+            placeholder="Cole um link do YouTube (vídeo ou playlist) ou busque uma música"
             aria-label="Link do YouTube ou busca"
             aria-expanded={open}
             aria-controls="search-results"
@@ -119,7 +160,7 @@ export function AddTrack() {
             onKeyDown={onKeyDown}
           />
           <button type="submit" className="primary" disabled={busy || !text.trim()}>
-            {busy ? "…" : isLink || !text.trim() ? "Adicionar" : "Buscar"}
+            {busy ? "…" : BUTTON_LABEL[kind]}
           </button>
         </form>
 
@@ -166,6 +207,11 @@ export function AddTrack() {
       {error && (
         <p role="alert" className="error">
           {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="muted">
+          {notice}
         </p>
       )}
     </section>

@@ -35,6 +35,37 @@ export function extractVideoId(input: string): string | null {
   return candidate !== null && isVideoId(candidate) ? candidate : null;
 }
 
+// IDs de playlist: PL… (34), OLAK5uy_… (álbuns, 41), RD… (mixes), UU…, FL… Os curtos LL e WL
+// (curtidas e "assistir mais tarde") são privados e ficam de fora.
+const PLAYLIST_ID = /^[A-Za-z0-9_-]{12,64}$/;
+
+/** O parâmetro `list` de um link do YouTube, sem validar o formato. */
+function listParam(input: string): string | null {
+  const url = parseUrl(input.trim());
+  if (!url) return null;
+  const host = url.hostname.toLowerCase();
+  if (!WATCH_HOSTS.has(host) && !SHORT_HOSTS.has(host)) return null;
+  return url.searchParams.get("list");
+}
+
+/**
+ * Retorna o ID da playlist de um link `/playlist?list=…` ou `/watch?v=…&list=…`,
+ * ou null. Mixes do YouTube (`list=RD…`) também valem: a API devolve as faixas deles.
+ */
+export function extractPlaylistId(input: string): string | null {
+  const list = listParam(input);
+  if (list === null || !PLAYLIST_ID.test(list)) return null;
+  return list;
+}
+
+/** A entrada é um link do youtube.com ou youtu.be, válido ou não para a fila. */
+export function isYouTubeUrl(input: string): boolean {
+  const url = parseUrl(input.trim());
+  if (!url) return false;
+  const host = url.hostname.toLowerCase();
+  return WATCH_HOSTS.has(host) || SHORT_HOSTS.has(host);
+}
+
 function parseUrl(text: string): URL | null {
   if (/\s/.test(text)) return null;
   const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;

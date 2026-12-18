@@ -2,7 +2,7 @@
 //
 // A URL das chamadas leva a chave da API, então ela nunca vai para os logs.
 
-import type { VideoMeta } from "@radinho/shared";
+import { PLAYLIST_MAX_TRACKS, isVideoId, type VideoMeta } from "@radinho/shared";
 import { z } from "zod";
 import { AppError } from "../errors.ts";
 import { logEvent } from "../log.ts";
@@ -91,6 +91,38 @@ export async function searchVideos(query: string, apiKey: string): Promise<Video
   return ids.map((id) => byId.get(id)).filter((v): v is VideoMeta => v !== undefined);
 }
 
+const PlaylistItemsResponse = z.object({
+  items: z
+    .array(z.object({ contentDetails: z.object({ videoId: z.string().optional() }).optional() }))
+    .default([]),
+  nextPageToken: z.string().optional(),
+});
+
+/**
+ * Lê a primeira página de uma playlist (1 unidade de cota, até 50 faixas), na
+ * ordem dela. `truncated` indica que a playlist tem mais faixas.
+ */
+export async function getPlaylistVideoIds(
+  playlistId: string,
+  apiKey: string,
+): Promise<{ videoIds: string[]; truncated: boolean }> {
+  const url = new URL(`${API_BASE}/playlistItems`);
+  url.searchParams.set("part", "contentDetails");
+  url.searchParams.set("maxResults", String(PLAYLIST_MAX_TRACKS));
+  url.searchParams.set("playlistId", playlistId);
+  url.searchParams.set("key", apiKey);
+
+  const parsed = PlaylistItemsResponse.safeParse(await callApi(url, "playlistItems.list"));
+  if (!parsed.success) {
+    logEvent("youtube.error", { endpoint: "playlistItems.list", reason: "unexpected_response" });
+    throw new AppError("YOUTUBE_UNAVAILABLE");
+  }
+  const videoIds = parsed.data.items
+    .map((i) => i.contentDetails?.videoId)
+    .filter((id): id is string => typeof id === "string" && isVideoId(id));
+  return { videoIds: [...new Set(videoIds)], truncated: parsed.data.nextPageToken !== undefined };
+}
+
 async function callApi(url: URL, endpoint: string): Promise<unknown> {
   let res: Response;
   try {
@@ -109,6 +141,10 @@ async function callApi(url: URL, endpoint: string): Promise<unknown> {
     logEvent("youtube.error", { endpoint, status: res.status, reason: reason ?? "unknown" });
     // A cota de busca do Google acabou antes do nosso contador: mesmo efeito para o usuário.
     if (endpoint === "search.list" && reason === "quotaExceeded") throw new AppError("SEARCH_QUOTA_EXHAUSTED");
+    // Playlist inexistente ou privada.
+    if (endpoint === "playlistItems.list" && (res.status === 404 || reason === "playlistItemsNotAccessible")) {
+      throw new AppError("PLAYLIST_NOT_FOUND");
+    }
     throw new AppError("YOUTUBE_UNAVAILABLE");
   }
 

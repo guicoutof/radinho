@@ -20,7 +20,7 @@ function playing(id: string): NowPlaying {
 }
 
 function snapshot(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
-  return { rev: 10, serverTime: 0, nowPlaying: null, queue: [], skip: null, listeners: 2, ...over };
+  return { rev: 10, serverTime: 0, nowPlaying: null, queue: [], skip: null, listeners: 2, listenerNames: [], ...over };
 }
 
 const base: RoomView = applySnapshot(initialRoomView, snapshot(), true);
@@ -90,8 +90,10 @@ describe("applyEvent", () => {
   });
 
   it("presença não depende de rev", () => {
-    const r = applyEvent(base, { type: "presence.count", data: { listeners: 7 } });
+    const listenerNames = [{ sessionId: "a", nickname: "Ana" }];
+    const r = applyEvent(base, { type: "presence.count", data: { listeners: 7, listenerNames } });
     expect(r.view.listeners).toBe(7);
+    expect(r.view.listenerNames).toEqual(listenerNames);
     expect(r.view.rev).toBe(10);
   });
 
@@ -104,5 +106,34 @@ describe("applyEvent", () => {
   it("o primeiro evento antes de qualquer snapshot não pede ressincronização", () => {
     const r = applyEvent(initialRoomView, { type: "queue.updated", data: { rev: 50, queue: [] } });
     expect(r.needsResync).toBe(false);
+  });
+});
+
+describe("nomes dos ouvintes", () => {
+  const withNames = applySnapshot(
+    initialRoomView,
+    snapshot({
+      listeners: 2,
+      listenerNames: [
+        { sessionId: "a", nickname: "Ana" },
+        { sessionId: "b", nickname: "Bia" },
+      ],
+    }),
+    true,
+  );
+
+  it("vêm do snapshot", () => {
+    expect(withNames.listenerNames.map((l) => l.nickname)).toEqual(["Ana", "Bia"]);
+  });
+
+  it("a troca de apelido atualiza a lista", () => {
+    const r = applyEvent(withNames, { type: "user.nickname_changed", data: { sessionId: "b", nickname: "Bianca" } });
+    expect(r.view.listenerNames.map((l) => l.nickname)).toEqual(["Ana", "Bianca"]);
+    expect(r.view.rev).toBe(withNames.rev);
+  });
+
+  it("troca de apelido de quem não está na lista não muda nada", () => {
+    const r = applyEvent(withNames, { type: "user.nickname_changed", data: { sessionId: "z", nickname: "Zé" } });
+    expect(r.view).toBe(withNames);
   });
 });

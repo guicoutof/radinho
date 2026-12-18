@@ -6,7 +6,14 @@
 //   lista ou a faixa completa) e o chamador relê o estado com GET /api/state.
 // - Eventos sem `rev` (presença, apelido) são sempre aplicados.
 
-import { SKIP_RATIO, type NowPlaying, type QueueItem, type RoomSnapshot, type ServerMessage } from "@radinho/shared";
+import {
+  SKIP_RATIO,
+  type Listener,
+  type NowPlaying,
+  type QueueItem,
+  type RoomSnapshot,
+  type ServerMessage,
+} from "@radinho/shared";
 
 export type SkipView = { votes: number; required: number; votedByMe: boolean };
 
@@ -17,9 +24,18 @@ export type RoomView = {
   queue: QueueItem[];
   skip: SkipView | null;
   listeners: number;
+  /** Até LISTENER_NAMES_MAX ouvintes, na ordem em que entraram. */
+  listenerNames: Listener[];
 };
 
-export const initialRoomView: RoomView = { rev: -1, nowPlaying: null, queue: [], skip: null, listeners: 0 };
+export const initialRoomView: RoomView = {
+  rev: -1,
+  nowPlaying: null,
+  queue: [],
+  skip: null,
+  listeners: 0,
+  listenerNames: [],
+};
 
 export type ApplyResult = { view: RoomView; needsResync: boolean };
 
@@ -35,6 +51,7 @@ export function applySnapshot(view: RoomView, snap: RoomSnapshot, force: boolean
     queue: snap.queue,
     skip: snap.skip ? { ...snap.skip, votedByMe: false } : null,
     listeners: snap.listeners,
+    listenerNames: snap.listenerNames,
   };
 }
 
@@ -44,9 +61,18 @@ export function applyEvent(view: RoomView, msg: ServerMessage): ApplyResult {
       return { view: applySnapshot(view, msg.data, true), needsResync: false };
 
     case "presence.count":
-      return { view: { ...view, listeners: msg.data.listeners }, needsResync: false };
+      return {
+        view: { ...view, listeners: msg.data.listeners, listenerNames: msg.data.listenerNames },
+        needsResync: false,
+      };
 
-    case "user.nickname_changed":
+    case "user.nickname_changed": {
+      const { sessionId, nickname } = msg.data;
+      if (!view.listenerNames.some((l) => l.sessionId === sessionId)) return { view, needsResync: false };
+      const listenerNames = view.listenerNames.map((l) => (l.sessionId === sessionId ? { sessionId, nickname } : l));
+      return { view: { ...view, listenerNames }, needsResync: false };
+    }
+
     case "time.pong":
       return { view, needsResync: false };
 

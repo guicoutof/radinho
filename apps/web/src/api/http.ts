@@ -7,7 +7,9 @@
 //   de `errorMessage(code)`.
 
 import {
+  ClearMineResponseSchema,
   CreateSessionResponseSchema,
+  EnqueuePlaylistResponseSchema,
   ErrorResponseSchema,
   QueueItemSchema,
   RenameResponseSchema,
@@ -15,6 +17,7 @@ import {
   SearchResponseSchema,
   SkipVoteResponseSchema,
   errorMessage,
+  type EnqueuePlaylistResponse,
   type ErrorCode,
   type QueueItem,
   type RoomSnapshot,
@@ -117,6 +120,17 @@ export function getState(): Promise<RoomSnapshot> {
 /** Aceita um link do YouTube ou um ID de vídeo. */
 export function enqueue(url: string): Promise<QueueItem> {
   return request("/queue", QueueItemSchema, { method: "POST", body: { url }, auth: true });
+}
+
+/** Adiciona as faixas de uma playlist (link `/playlist?list=` ou `/watch?v=…&list=`). */
+export function enqueuePlaylist(url: string): Promise<EnqueuePlaylistResponse> {
+  return request("/queue/playlist", EnqueuePlaylistResponseSchema, { method: "POST", body: { url }, auth: true });
+}
+
+/** Remove todos os itens pendentes da pessoa. Retorna quantos foram removidos. */
+export async function clearMine(): Promise<number> {
+  const res = await request("/queue/mine", ClearMineResponseSchema, { method: "DELETE", auth: true });
+  return res.removed;
 }
 
 export async function removeItem(itemId: string): Promise<void> {

@@ -4,11 +4,15 @@ import type * as S from "./schemas.ts";
 export type VideoSummary = z.infer<typeof S.VideoSummarySchema>;
 export type QueueItem = z.infer<typeof S.QueueItemSchema>;
 export type NowPlaying = z.infer<typeof S.NowPlayingSchema>;
+export type Listener = z.infer<typeof S.ListenerSchema>;
 export type SkipState = z.infer<typeof S.SkipStateSchema>;
 export type RoomSnapshot = z.infer<typeof S.RoomSnapshotSchema>;
 
 export type RenameBody = z.infer<typeof S.RenameBodySchema>;
 export type EnqueueBody = z.infer<typeof S.EnqueueBodySchema>;
+export type EnqueuePlaylistBody = z.infer<typeof S.EnqueuePlaylistBodySchema>;
+export type EnqueuePlaylistResponse = z.infer<typeof S.EnqueuePlaylistResponseSchema>;
+export type ClearMineResponse = z.infer<typeof S.ClearMineResponseSchema>;
 export type SkipVoteBody = z.infer<typeof S.SkipVoteBodySchema>;
 
 export type CreateSessionResponse = z.infer<typeof S.CreateSessionResponseSchema>;

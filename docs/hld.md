@@ -13,7 +13,7 @@ aleatório, guardado no navegador, que pode ser trocado.
 | Fila vazia | Silêncio. A próxima música adicionada começa na hora. |
 | Pular faixa | Votação: pula com votos de 50% dos ouvintes. Quem adicionou a faixa pode pulá-la sozinho. |
 | Duração máxima | 10 minutos por faixa. |
-| Limite na fila | Até 3 itens pendentes por pessoa. |
+| Limite na fila | Até 50 itens pendentes por pessoa. A fila alterna entre pessoas (rodízio). |
 | Precisão de sincronia | A que o YouTube permite, entre 200 e 500 ms (seção 4). |
 | Cliente | Só web (SPA responsiva), sem app nativo. |
 | Moderação de apelidos | Fora do escopo por enquanto. |
@@ -61,7 +61,7 @@ existe uma sala só.
      embutida);
    - não é transmissão ao vivo;
    - duração de até 10 minutos;
-   - não está na fila nem tocou nos últimos 30 minutos.
+   - não está tocando nem na fila. Uma música pode voltar logo depois de tocar.
 4. O Worker repassa o item ao `Room`, que recusa o pedido se a sessão já tiver 3
    itens pendentes, e publica `queue.updated`.
 5. Se nada estiver tocando, a faixa começa com `startedAt = agora + 2 s`. Essa
@@ -163,6 +163,8 @@ identidade.
 | GET | `/state` | Retorna `now_playing`, fila, votos, ouvintes e `serverTime`. |
 | GET | `/search?q=` | Busca no YouTube (com cache e cota). |
 | POST | `/queue` | Adiciona `{ url }` ou `{ videoId }`. |
+| POST | `/queue/playlist` | Adiciona até 50 faixas de uma playlist `{ url }`. |
+| DELETE | `/queue/mine` | Remove todos os próprios itens pendentes. |
 | DELETE | `/queue/:id` | Remove o próprio item. |
 | POST | `/skip-votes` | Vota para pular a faixa atual (ou pula direto, se a faixa for de quem vota). |
 
